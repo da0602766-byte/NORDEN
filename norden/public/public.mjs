@@ -1,8 +1,6 @@
 import {state,esc,brand,icon,img,link,button,eyebrow,form,field,hidden,pageHead,sectionHead,empty,row,notice,
   publicItems,find,money,cartCount,lines,select,q,banner,themeButton} from './ui.mjs';
 export const accountHome=()=>state.data.user?.role==='cliente'?'/app':state.data.user?'/gestao':'/login';
-const demoRoot='https://da0602766-byte.github.io/NORDEN/';
-const demoHref=staff=>demoRoot+(staff?'?perfil=gestor#/gestao':'?perfil=cliente#/app');
 export function header() {
   return `<header class="site-header"><div class="wrap nav-bar">
     ${brand()}<button type="button" class="icon-button mobile-menu" data-command="menu" aria-label="Abrir navegação" aria-controls="public-nav" aria-expanded="false">${icon('menu')}</button>
@@ -22,7 +20,7 @@ export function footer() {
     <div>${brand()}<p>Salão inteligente masculino.</p></div>
     <nav aria-label="Informações do NORDEN">${link('/servicos','Serviços','nav-link')}${link('/loja','Loja','nav-link')}${link('/galeria','Galeria','nav-link')}${link('/contato','Contato','nav-link')}</nav>
     <nav aria-label="Políticas">${link('/privacidade','Privacidade','nav-link')}${link('/termos','Termos','nav-link')}</nav>
-    <div class="footer-meta"><span>Criado por Douglas Anderson, Davi Alexandre, Waldemar Roberto e Cristian Pereira</span>${state.data.production?link(demoRoot,'Explorar demonstração','nav-link'):'<span>Ambiente de demonstração</span>'}${info.address?`<span>${esc(info.address)}</span>`:''}</div>
+    <div class="footer-meta"><span>Criado por Douglas Anderson, Davi Alexandre, Waldemar Roberto e Cristian Pereira</span>${state.data.production?'':'<span>Ambiente de demonstração</span>'}${info.address?`<span>${esc(info.address)}</span>`:''}</div>
   </div></footer>`;
 }
 const publicList=key=>publicItems(key);
@@ -40,7 +38,7 @@ function compatibleProductLinks(serviceId) {
     link('/loja/'+product.id,product.name,'service-product-link')).join('')}</div>`:'';
 }
 const productCard=item=>`<article class="product-card"><a class="product-image" href="/loja/${esc(item.id)}" aria-label="Conhecer ${esc(item.name)}">
-  ${img(item.image||'/assets/kit.webp',item.name,'','loading="lazy" width="600" height="600"')}<span class="product-image-hint">Conhecer produto</span>${!item.available?'<span class="status image-badge">Esgotado</span>':item.promo!==null?'<span class="status image-badge">Oferta</span>':''}</a>
+  ${img(item.image,item.name,'','loading="lazy" width="600" height="600"')}<span class="product-image-hint">Conhecer produto</span>${!item.available?'<span class="status image-badge">Esgotado</span>':item.promo!==null?'<span class="status image-badge">Oferta</span>':''}</a>
   <div class="product-card-body"><span class="eyebrow">${esc(item.category)}</span><a href="/loja/${esc(item.id)}" class="product-name">${esc(item.name)}</a><p class="product-description">${esc(item.description)}</p>
   <div class="product-meta"><strong>${money(item.promo??item.price)}</strong><span>${esc(item.size)}</span></div><div class="product-card-actions">${link('/loja/'+item.id,'Detalhes','button outline')}${item.available?form('addProduct',hidden('productId',item.id)+hidden('quantity',1)+button('Adicionar','button primary',`aria-label="Adicionar ${esc(item.name)} ao carrinho"`)):'<span class="hint">Avise a equipe sobre seu interesse.</span>'}</div></div></article>`;
 const professionalCard=p=>`<article class="pro-card">${img(p.image,'Retrato ilustrativo de '+p.name)}<div>
@@ -92,10 +90,10 @@ function reviews() {
 }
 function contactInfo(info) {
   return `<address class="contact-details">${[info.address,info.contact,info.hoursText].filter(Boolean).map(line=>`<p>${esc(line)}</p>`).join('')||
-    '<p>Endereço, contato e horário de funcionamento ainda aguardam confirmação do salão.</p>'}</address>`;
+    '<p>Endereço, telefone e horário de funcionamento ainda não informados.</p>'}</address>`;
 }
 function servicesView(ref) {
-  if(!ref) return `${pageHead('Serviços','Veja as opções, a duração de cada atendimento e o valor ilustrativo.',link('/app/agendar','Agendar horário','button primary','calendar'))}
+  if(!ref) return `${pageHead('Serviços',state.data.production?'Consulte duração e preço de cada atendimento.':'Consulte duração e preço ilustrativo de cada atendimento.',link('/app/agendar','Agendar horário','button primary','calendar'))}
     <div class="service-list">${lines(publicList('services'),item=>serviceItem(item),empty('Nenhum serviço disponível'))}</div>`;
   const item=find('services',ref);
   if(!item?.active) return empty('Serviço indisponível','',link('/servicos','Voltar aos serviços','button'));
@@ -103,7 +101,7 @@ function servicesView(ref) {
   const products=state.data.catalog.serviceProducts.filter(r=>r.service_id===ref).map(r=>find('products',r.product_id)).filter(p=>p?.active);
   return `${link('/servicos','Todos os serviços','text-button')}${pageHead(item.name,item.description,link('/app/agendar?servico='+ref,'Agendar este serviço','button primary','calendar'),item.category)}
     <div class="split">
-      <section class="panel"><h2>Detalhes do serviço</h2>${row('Preço ilustrativo','',money(item.price))}${row('Duração','',item.duration+' min')}${item.padding?row('Intervalo técnico','',item.padding+' min'):''}
+      <section class="panel"><h2>Detalhes do serviço</h2>${row(state.data.production?'Preço':'Preço ilustrativo','',money(item.price))}${row('Duração','',item.duration+' min')}${item.padding?row('Intervalo técnico','',item.padding+' min'):''}
       ${item.instructions?`<p>${esc(item.instructions)}</p>`:''}</section>
       <section class="panel"><h2>Profissionais habilitados</h2>${lines(publicList('professionals').filter(p=>ids.includes(p.id)),p=>row(p.name,p.specialty,'','/app/agendar?servico='+ref+'&profissional='+p.id),empty('Sem profissionais disponíveis'))}</section>
     </div>${products.length?`<section class="section-gap"><h2>Produtos elegíveis para preferência</h2><div class="product-grid">${products.map(productCard).join('')}</div></section>`:''}`;
@@ -168,8 +166,7 @@ export function authView(path,targetOverride='') {
     ${recover&&production&&!state.data.accountEmailEnabled?'':form(code,hidden('target',target)+hidden('token',token)+hidden('area',production&&code==='login'?(staff?'gerencia':'cliente'):'')+fields+button(cta))}
     <div class="actions auth-links">${code==='login'?(link('/recuperar-senha','Esqueci minha senha','text-button'))+(!staff?link((production?'/usuario/cadastro':'/cadastro')+(target?'?voltar='+encodeURIComponent(target):''),'Criar conta','text-button'):''):
       link((production?'/usuario/entrar':'/login')+(target?'?voltar='+encodeURIComponent(target):''),'Ir para login','text-button')}</div>
-    ${production&&code==='login'?`<aside class="account-intro"><span>${staff?'Conheça o painel de gestão na demonstração.':'Explore a área do cliente na demonstração.'}</span>${link(demoHref(staff),'Ver demonstração','text-button')}</aside>`:''}
-    ${recover&&!state.data.accountEmailEnabled?link('/contato','Falar com a equipe','text-button'):''}
+    ${recover&&!state.data.accountEmailEnabled?link('/contato','Ver informações do salão','text-button'):''}
     ${isRegister?notice('Consulte a política de privacidade para saber como os dados são usados.')+link('/privacidade','Política de privacidade','text-button'):''}
     </div></div>`;
 }
@@ -179,7 +176,7 @@ export function publicPage(parts) {
   if(page==='loja') return shop(ref);
   if(page==='profissionais') return `${pageHead('Profissionais',state.data.production?'Consulte os horários por profissional.':'Equipe fictícia da demonstração.')}
     <div class="pro-grid">${lines(publicList('professionals'),professionalCard,empty('Equipe em preparação'))}</div>`;
-  if(page==='galeria') return `${pageHead('Galeria','Imagens ilustrativas de cortes e acabamentos.')}
+  if(page==='galeria') return `${pageHead('Galeria',state.data.production?'Cortes e acabamentos publicados pelo salão.':'Imagens ilustrativas de cortes e acabamentos.')}
     <div class="gallery-grid">${lines(state.data.catalog.gallery.filter(x=>x.authorized&&x.active),galleryItem,empty('Sem imagens disponíveis'))}</div>`;
   if(page==='contato') return `${pageHead('Contato','Informações do salão e perguntas frequentes.')}
     <div class="split"><div class="panel">${contactInfo(state.data.catalog.info)}${link('/app/agendar','Agendar horário','button primary')}</div><div class="panel">${faq(state.data.catalog.info)}</div></div>`;

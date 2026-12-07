@@ -17,18 +17,9 @@ A Vercel hospeda o site e a API. O Supabase mantém o PostgreSQL. A conta de cli
 
 O checkout registra pedidos com pagamento presencial, retirada no salão ou entrega com taxa estimada pela distância informada. As rotinas de publicação, configuração, acesso e diagnóstico estão no [guia técnico e operacional](norden/README.md). Consulte também as [medições em produção e os testes](norden/QA.md).
 
-## Demonstração no GitHub Pages
+## Endereço anterior
 
-A [demonstração pública](https://da0602766-byte.github.io/NORDEN/) usa perfis e dados fictícios. As reservas e os pedidos simulados ficam no navegador. [Lucas Martins, cliente](https://da0602766-byte.github.io/NORDEN/?perfil=cliente#/app) e [Rafael Almeida, gestor](https://da0602766-byte.github.io/NORDEN/?perfil=gestor#/gestao) apresentam as duas áreas.
-
-O GitHub Pages publica `main` a partir de `/docs`. Para atualizar a demonstração, gere a saída com os comandos abaixo e envie o código de `preview/` e os artefatos de `docs/` no mesmo commit.
-
-```sh
-cd preview
-npm ci
-npm run typecheck
-npm run build:pages
-```
+O [endereço no GitHub Pages](https://da0602766-byte.github.io/NORDEN/) encaminha para o site de produção. Para verificar a interface com dados de teste, execute a aplicação localmente.
 
 ## Estrutura do repositório
 
@@ -37,7 +28,7 @@ npm run build:pages
 | [`preview/`](preview/) | Interface React/Vite da demonstração e da página inicial e loja de produção |
 | [`norden/`](norden/) | API Node.js, portais, checkout, configuração da Vercel e testes |
 | [`supabase/migrations/`](supabase/migrations/) | Esquema PostgreSQL de produção e migrações de índices |
-| [`docs/`](docs/) | Build estático da demonstração no GitHub Pages |
+| [`docs/`](docs/) | Redirecionamento do GitHub Pages para produção |
 
 ## Desenvolvimento local
 

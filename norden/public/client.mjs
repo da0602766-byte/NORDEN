@@ -11,16 +11,23 @@ const bookLine=(b,href=bookingHref(b.id))=>row(b.service_name,when(b.starts)+' �
 const orderLine=o=>row('Pedido '+o.id.slice(0,8).toUpperCase(),date(o.created)+' · '+(o.mode==='entrega'?'Entrega':'Retirada')+' · '+money(o.total),status(o.status),orderHref(o.id));
 const relationLine=j=>row(j.procedure,when(j.finished)+' · '+j.professional_name,link(careHref(j.id),'Manual','text-button'),journeyHref(j.id));
 export function clientHome() {
-  const { user,journey,orders,flow,notifications}=data();
-  const upcoming=activeBookings()[0],last=journey[0],offers=flow.offers.filter(o=>o.status==='OFERTADA');
-  return `${pageHead('Olá, '+user.name.split(' ')[0]+'.','Sua agenda, seus cuidados e seus pedidos em um só lugar.',link('/app/agendar','Agendar horário','button primary','calendar'),'MINHA ÁREA')}
-    <div class="app-spotlight"><div>${eyebrow('PRÓXIMO ATENDIMENTO')}<h2>${upcoming?esc(upcoming.service_name):'Seu próximo horário.'}</h2>
-    <p>${upcoming?esc(when(upcoming.starts)+' · '+upcoming.professional_name):'Escolha um serviço e consulte a disponibilidade.'}</p>
-    ${link(upcoming?bookingHref(upcoming.id):'/app/agendar',upcoming?'Ver agendamento':'Consultar horários','button primary','calendar')}</div>${icon('scissors',92)}</div>
-    <div class="quick-actions">
-      ${link('/app/agendamentos','Agendamentos','utility','calendar')}${link('/app/realocacoes','NORDEN Flow'+(offers.length?' ('+offers.length+')':''),'utility','flow')}${link('/app/jornada','NORDEN Journey','utility','clock')}
-      ${link('/app/cuidados','NORDEN Care','utility','book')}${link('/loja','NORDEN Store','utility','bag')}${link('/app/notificacoes','Notificações'+(notifications.some(n=>!n.read_at)?' •':''),'utility','bell')}
-    </div><div class="split section-gap"><section class="panel">${sectionHead('Último atendimento',link('/app/jornada','Ver jornada','text-button'))}
+  const {user,journey,orders,flow}=data();
+  const upcoming=activeBookings()[0],last=journey[0];
+  const offers=flow.offers.filter(offer=>offer.status==='OFERTADA'&&offer.expiry>Date.now());
+  const offer=offers[0];
+  const shortcuts=[['/app/agendar','Reservar','calendar'],['/servicos','Serviços','scissors'],['/loja','Loja','bag'],['/app/realocacoes','NORDEN Flow','flow']];
+  return `<div class="experience-client-heading">${pageHead('Olá, '+user.name.trim().split(/\s+/)[0]+'.','Acompanhe seus horários, cuidados e pedidos.',link('/contato','Sobre o salão','experience-link'),'Sua experiência, do seu jeito')}</div>
+    <section class="experience-hero" aria-labelledby="client-hero-title">${img('/assets/hero.webp','','experience-hero-image','fetchpriority="high"')}
+      <div class="experience-hero-copy"><p class="experience-eyebrow">O seu ritual começa aqui</p><h2 id="client-hero-title">Seu estilo.<br>No seu tempo.</h2>
+        <p>Escolha seu serviço e consulte os horários do salão.</p>${link('/app/agendar','Reservar horário','experience-primary','calendar')}
+      </div></section>
+    <nav class="experience-quick" aria-label="Atalhos da sua conta">${shortcuts.map(([href,title,glyph])=>`<a href="${href}"><span>${icon(glyph,22)}</span>${title}</a>`).join('')}</nav>
+    <section class="experience-flow${offer?' has-offer':''}" aria-labelledby="client-flow-title"><span class="experience-flow-icon">${icon('flow',23)}</span>
+      <div><h2 id="client-flow-title">${offer?'Seu horário pode ser antecipado':'NORDEN Flow'}</h2><p>${offer?esc(offer.service_name+' · '+when(offer.proposed)):'Se surgir um horário mais cedo, você pode escolher se quer antecipar.'}</p></div>
+      ${link('/app/realocacoes',offer?'Ver oferta':'Consultar ofertas','experience-secondary','flow')}</section>
+    <section class="experience-section">${sectionHead('Seu próximo horário',link('/app/agendamentos','Ver agenda','experience-link'))}
+      ${upcoming?bookLine(upcoming):empty('Nenhum horário marcado','',link('/app/agendar','Consultar horários','button outline'))}</section>
+    <div class="split section-gap"><section class="panel">${sectionHead('Último atendimento',link('/app/jornada','Ver jornada','text-button'))}
     ${last?relationLine(last):empty('Seu histórico está vazio','O procedimento concluído e o manual aparecem aqui.')}</section>
     <section class="panel">${sectionHead('Pedidos recentes',link('/app/pedidos','Ver pedidos','text-button'))}
     ${lines(orders.slice(0,3),orderLine,empty('Nenhum pedido','Conheça os produtos na NORDEN Store.',link('/loja','Abrir loja','text-button')))}</section></div>`;
@@ -29,7 +36,7 @@ export function bookingWizard() {
   const services=publicItems('services'), allPros=publicItems('professionals');
   if(!services.length||!allPros.length||!data().catalog.compatibility.some(link=>
     services.some(s=>s.id===link.service_id)&&allPros.some(p=>p.id===link.professional_id))) {
-    return pageHead('Agendar horário')+empty('Agenda online indisponível','Ainda não há serviços com equipe disponível. Consulte os serviços ou entre em contato com o salão.',link('/servicos','Ver serviços','button outline'));
+    return pageHead('Agendar horário')+empty('Agenda online indisponível','Ainda não há profissionais disponíveis para reservar pelo site.',link('/servicos','Ver serviços','button outline'));
   }
   if(!state.draft) {
     const queryService=q('servico'),queryPro=q('profissional');

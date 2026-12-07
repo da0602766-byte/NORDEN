@@ -26,8 +26,8 @@ function forgetOrder() {
   try { sessionStorage.removeItem(checkoutKey); } catch { /* Storage may be unavailable. */ }
 }
 const clientNav=[
-  ['/app','Início','home'],['/app/agendamentos','Agenda','calendar'],['/app/jornada','Journey','clock'],
-  ['/app/cuidados','Care','book'],['/app/realocacoes','Flow','flow'],['/loja','Loja','bag'],
+  ['/app','Início','home'],['/app/agendar','Reservar','calendar'],['/app/agendamentos','Agenda','clock'],['/loja','Loja','bag'],
+  ['/app/jornada','Journey','clock'],['/app/cuidados','Care','book'],['/app/realocacoes','Flow','flow'],
   ['/app/pedidos','Pedidos','bag'],['/app/perfil','Perfil','user']
 ];
 const staffNav=[
@@ -99,17 +99,17 @@ function workspace(body,path,admin) {
   const notifications=state.data.notifications?.filter(n=>!n.read_at).length??0;
   const home=admin?'/gestao':'/app';
   const nav=admin?[...staffNav,...(user.role==='gestor'?adminNav:[])]:clientNav;
-  return `<div class="workspace"><aside class="sidebar" id="area-nav">${brand()}<div class="side-caption">${admin?(user.role==='gestor'?'ADMINISTRAÇÃO':'ÁREA PROFISSIONAL'):'ÁREA DO CLIENTE'}</div>
+  return `<div class="workspace ${admin?'staff-workspace':'client-workspace'}"><aside class="sidebar" id="area-nav">${brand()}<div class="side-caption">${admin?(user.role==='gestor'?'Área de operação':'Área profissional'):'Sua experiência'}</div>
     <nav aria-label="Navegação da área">${nav.map(item=>navLink(item,path)).join('')}</nav>
     <div class="side-foot">${link('/','Página inicial','side-link','home')}${form('logout',button('Sair','side-link'))}</div></aside>
-    <div class="workspace-body"><header class="workspace-header"><div class="workspace-ident"><button type="button" class="icon-button area-menu" aria-label="Abrir menu da área" aria-controls="area-nav" aria-expanded="false" data-command="sideMenu">${icon('menu')}</button>
-    <a href="${home}" class="workspace-name">${admin?'Gestão NORDEN':'Minha área'}</a></div>
+    <div class="workspace-body"><header class="workspace-header"><div class="workspace-ident">${admin?`<button type="button" class="icon-button area-menu" aria-label="Menu da área" aria-controls="area-nav" aria-expanded="false" data-command="sideMenu">${icon('menu')}</button>`:`<span class="workspace-mobile-brand">${brand()}</span>`}
+    <a href="${home}" class="workspace-name">${admin?'Gestão NORDEN':'Seu espaço NORDEN'}</a></div>
     <div class="workspace-actions">${themeButton()}${state.data.production?'':'<span class="demo-label">Demonstração</span>'}
     <a href="${home+'/notificacoes'}" class="icon-button cart-icon" aria-label="Notificações, ${notifications} não lidas">${icon('bell')}${notifications?'<b>'+notifications+'</b>':''}</a>
     ${admin?'':`<a href="/app/carrinho" class="icon-button cart-icon" aria-label="Carrinho, ${cartCount()} ${cartCount()===1?'item':'itens'}">${icon('bag')}${cartCount()?'<b>'+cartCount()+'</b>':''}</a>`}
     <span class="user-initial" aria-label="${esc(user.name)}">${esc(user.name[0])}</span></div></header>
     <main class="workspace-content" id="conteudo" tabindex="-1">${body}</main>
-    ${admin?'':`<nav class="mobile-tabs" aria-label="Acesso rápido">${[clientNav[0],clientNav[1],clientNav[2],clientNav[5],clientNav[7]].map(item=>navLink(item,path)).join('')}</nav>`}</div></div>`;
+    ${admin?'':`<nav class="mobile-tabs" aria-label="Acesso rápido">${clientNav.slice(0,4).map(item=>navLink(item,path)).join('')}<button type="button" class="side-link" aria-controls="area-nav" aria-expanded="false" data-command="sideMenu">${icon('menu',19)}<span>Mais</span></button></nav>`}</div></div>`;
 }
 function publicLayout(body,wide=false) {
   return `${header()}<main id="conteudo" tabindex="-1" class="${wide?'':'wrap public-content'}">${body}</main>${footer()}`;
@@ -369,6 +369,8 @@ async function dispatch(name,form,fields,phase) {
   }
   if(name==='logout') {
     await action('logout');
+    state.draft=null;
+    saveDraft();
     forgetOrder();
     if(state.data.production) { location.replace('/');return; }
     await load();go('/',true);popup('Sessão encerrada.');return;
@@ -543,7 +545,9 @@ document.addEventListener('click',async event=>{
         }
         case 'sideMenu': {
           const open=document.querySelector('.workspace').classList.toggle('side-open');
-          command.setAttribute('aria-expanded',String(open));break;
+          command.setAttribute('aria-expanded',String(open));
+          if(open) document.querySelector('#area-nav nav a')?.focus();
+          break;
         }
         case 'theme': {
           const dark=state.dark=document.documentElement.classList.toggle('dark');

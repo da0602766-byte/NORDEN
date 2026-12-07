@@ -4,6 +4,7 @@ import { Modal } from '../components/Modal';
 import { Search, Plus, Minus, X, ArrowRight, ShoppingBag } from 'lucide-react';
 import { useNorden } from '../context/NordenContext';
 import { SafeImage } from '../components/SafeImage';
+import { ProductShowcase } from '../components/ProductShowcase';
 import { formatBRL, storefrontStock } from '../utils/format';
 import type { StorefrontProduct } from '../types';
 
@@ -53,7 +54,8 @@ export const StoreContent: React.FC<StoreProps> = (props) => {
     }
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   }, [search, category, sortBy, keepFiltersInUrl]);
-  const [selectedProduct, setSelectedProduct] = useState<StorefrontProduct | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedProduct = products.find((product) => product.id === selectedId && product.active);
   const [modalQty, setModalQty] = useState(1);
 
   const filteredProducts = useMemo(() => {
@@ -78,12 +80,12 @@ export const StoreContent: React.FC<StoreProps> = (props) => {
   }, [products, search, category, sortBy]);
 
   const openDetail = (product: StorefrontProduct) => {
-    setSelectedProduct(product);
+    setSelectedId(product.id);
     setModalQty(1);
   };
 
   return (
-    <div className="max-w-[1240px] mx-auto px-4 sm:px-8 py-10 sm:py-16">
+    <div className={keepFiltersInUrl ? 'experience-store' : 'max-w-[1240px] mx-auto px-4 sm:px-8 py-10 sm:py-16'}>
       {/* Storefront Editorial Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 sm:pb-10 border-b border-[var(--border-subtle)]">
         <div className="max-w-2xl">
@@ -91,7 +93,7 @@ export const StoreContent: React.FC<StoreProps> = (props) => {
             NORDEN Store{deliverySettings ? ' · Demonstração' : ''}
           </p>
           <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Fórmulas de precisão e objetos de bancada.
+            {keepFiltersInUrl ? 'Seu ritual, todos os dias.' : 'Fórmulas de precisão e objetos de bancada.'}
           </h1>
           <p className="mt-3.5 text-sm sm:text-base text-[var(--text-muted)] leading-relaxed">
             Retire no salão ou consulte o valor da entrega na sacola.
@@ -111,7 +113,8 @@ export const StoreContent: React.FC<StoreProps> = (props) => {
       </div>
 
       {/* Compact, manually scrollable product shortcuts */}
-      {products.some((item) => item.active) && (
+      {keepFiltersInUrl && products.length > 0 && <div className="experience-section"><ProductShowcase products={products} openDetail={openDetail} /></div>}
+      {!keepFiltersInUrl && products.some((item) => item.active) && (
       <div className="mt-6 mb-2 overflow-x-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-alt)] py-3" role="region" aria-label="Atalhos de produtos">
         <div className="flex w-max">
           {products.filter((item) => item.active).map((item) => (
@@ -371,7 +374,7 @@ export const StoreContent: React.FC<StoreProps> = (props) => {
             return (
               <Modal
                 open
-                onDismiss={() => setSelectedProduct(null)}
+                onDismiss={() => setSelectedId(null)}
                 dismissBlocked={Boolean(addingId)}
                 aria-labelledby="pdp-title"
                 className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl backdrop:bg-black/75 sm:inset-0 sm:m-auto sm:w-[calc(100%-3rem)] sm:max-w-4xl sm:rounded-2xl"
@@ -379,7 +382,7 @@ export const StoreContent: React.FC<StoreProps> = (props) => {
                 <div className="sticky top-0 z-20 h-0">
                   <button
                     type="button"
-                    onClick={() => setSelectedProduct(null)}
+                    onClick={() => setSelectedId(null)}
                     data-initial-focus
                     disabled={Boolean(addingId)}
                     aria-label="Fechar detalhes do produto"
@@ -470,8 +473,8 @@ export const StoreContent: React.FC<StoreProps> = (props) => {
                             disabled={available === 0 || Boolean(addingId)}
                             onClick={async () => {
                               if (await addToCart(liveProduct.id, Math.min(modalQty, available, 99))) {
-                                setSelectedProduct(null);
-                                setCartOpen(true);
+                                setSelectedId(null);
+                                if (!keepFiltersInUrl) setCartOpen(true);
                               }
                             }}
                             className="flex-1 min-h-[44px] py-2.5 px-4 text-sm font-semibold text-[var(--accent-fg)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-40 rounded-lg transition-colors cursor-pointer"
@@ -514,7 +517,7 @@ export const StoreContent: React.FC<StoreProps> = (props) => {
                                     key={srv.id}
                                     type="button"
                                     onClick={() => {
-                                      setSelectedProduct(null);
+                                      setSelectedId(null);
                                       startBookingWithService(srv.id, null);
                                     }}
                                     className="text-[var(--accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"

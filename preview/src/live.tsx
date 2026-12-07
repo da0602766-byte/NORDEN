@@ -1,13 +1,12 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Menu, Moon, ShoppingBag, Sun } from 'lucide-react';
+import { Bell, BookOpen, CalendarDays, Clock, History, Home, Menu, Moon, Package, Scissors, ShoppingBag, Sparkles, Sun, UserRound, X } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
-import { NordenLogo } from './components/NordenLogo';
-import { ASSETS } from './data/seedData';
-import type { AppView, StorefrontProduct, Professional, ServiceItem } from './types';
+import { LiveHome, servicePhoto } from './views/LiveHome';
+import type { StorefrontProduct, ServiceItem } from './types';
 import './index.css';
+import '../../norden/public/assets/norden-experience.css';
 
-const LandingContent = lazy(() => import('./views/LandingView').then(({ LandingContent }) => ({ default: LandingContent })));
 const StoreContent = lazy(() => import('./views/StoreView').then(({ StoreContent }) => ({ default: StoreContent })));
 
 type Catalog = {
@@ -20,13 +19,26 @@ type Catalog = {
 type Cart = { items: { id: string; quantity: number }[] };
 type Boot = { user: { role: 'cliente' | 'profissional' | 'gestor' } | null; catalog: Catalog; cart?: Cart };
 
-const paths: Record<AppView, string> = { home: '/', store: '/loja', booking: '/usuario/agendar', client: '/usuario', manager: '/gerencia' };
 const isStore = location.pathname.replace(/\/$/, '') === '/loja';
-const creators = 'Douglas Anderson, Davi Alexandre, Waldemar Roberto e Cristian Pereira';
 const cartKey = 'norden-cart';
 const themeKey = 'norden_theme';
-const primary = 'inline-flex min-h-10 items-center justify-center rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]';
-const utility = 'inline-flex size-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)]';
+const navigation = [
+  ['/', 'Início', Home], ['/usuario/agendar', 'Reservar', CalendarDays], ['/usuario/agendamentos', 'Agenda', Clock],
+  ['/loja', 'Loja', ShoppingBag], ['/usuario/jornada', 'Journey', History], ['/usuario/cuidados', 'Care', BookOpen],
+  ['/usuario/realocacoes', 'Flow', Sparkles], ['/usuario/pedidos', 'Pedidos', Package], ['/usuario/perfil', 'Perfil', UserRound],
+] as const;
+
+function Brand() {
+  return <a className="experience-brand" href="/" aria-label="NORDEN, página inicial">
+    <img src="/assets/norden-emblem.svg" alt="" width="36" height="40" /><span>NORDEN<small>Salão masculino</small></span>
+  </a>;
+}
+
+function navigationLinks(items: ReadonlyArray<(typeof navigation)[number]>) {
+  return items.map(([href, label, Icon]) => <a key={href} href={href} aria-current={location.pathname.replace(/\/$/, '') === href.replace(/\/$/, '') ? 'page' : undefined}>
+    <Icon size={21} aria-hidden="true" /><span>{label}</span>
+  </a>);
+}
 
 async function api<T>(path: string, body?: object): Promise<T> {
   const signal = AbortSignal.timeout(12000);
@@ -36,7 +48,8 @@ async function api<T>(path: string, body?: object): Promise<T> {
     headers: { 'Content-Type': 'application/json', 'X-Norden-Request': '1' },
     body: JSON.stringify(body),
   } : { cache: 'no-store', signal });
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
+  if (!data) throw Object.assign(new Error('Não foi possível acessar a NORDEN.'), { status: response.status });
   if (!response.ok) throw Object.assign(new Error(data.error || 'Não foi possível acessar a NORDEN.'), { status: response.status });
   return data;
 }
@@ -52,11 +65,11 @@ function guestCart(): Record<string, number> {
 }
 
 function storefront(catalog?: Catalog) {
-  if (!catalog) return { services: [], products: [], professionals: [] };
+  if (!catalog) return { services: [], products: [], canBook: false };
   const services: ServiceItem[] = catalog.services.filter((item) => item.active).map((item) => ({
     ...item, slug: item.id, active: true, priceCents: item.price, durationMin: item.duration,
     bufferMin: item.padding, careTemplateId: '',
-    image: item.category.toLowerCase().includes('barba') ? ASSETS.ritualHotTowel : ASSETS.ritualPrecisionCut,
+    image: servicePhoto(item.category),
     compatibleProductIds: catalog.serviceProducts.filter((link) => link.service_id === item.id).map((link) => link.product_id),
   }));
   const products: StorefrontProduct[] = catalog.products.filter((item) => item.active).map((item, index) => ({
@@ -65,19 +78,16 @@ function storefront(catalog?: Catalog) {
     compatibleServiceIds: catalog.serviceProducts.filter((link) => link.product_id === item.id).map((link) => link.service_id),
     availableStock: item.available, featured: index < 4,
   }));
-  const professionals: Professional[] = catalog.professionals.filter((item) => item.active).map((item) => ({
-    ...item, active: true, roleTitle: item.specialty, bio: item.description, specialties: [],
-    serviceIds: catalog.compatibility.filter((link) => link.professional_id === item.id).map((link) => link.service_id),
-  }));
-  return { services, products, professionals };
+  const canBook = catalog.compatibility.some(({ service_id, professional_id }) =>
+    services.some((service) => service.id === service_id) && catalog.professionals.some((professional) => professional.active && professional.id === professional_id));
+  return { services, products, canBook };
 }
 
-function go(view: AppView) { location.assign(paths[view]); }
 function startBookingWithService(serviceId?: string | null, professionalId?: string | null) {
   const query = new URLSearchParams();
   if (serviceId) query.set('servico', serviceId);
   if (professionalId) query.set('profissional', professionalId);
-  location.assign(paths.booking + (query.size ? '?' + query.toString() : ''));
+  location.assign('/usuario/agendar' + (query.size ? '?' + query.toString() : ''));
 }
 
 function LiveApp() {
@@ -87,11 +97,8 @@ function LiveApp() {
   const [cart, setCart] = useState(guestCart);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  const [menu, setMenu] = useState(false);
-  const [dark, setDark] = useState(() => {
-    try { return localStorage.getItem(themeKey) === 'dark'; } catch { return false; }
-  });
-  const menuButton = useRef<HTMLButtonElement>(null);
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
+  const menu = useRef<HTMLDialogElement>(null);
   const adding = useRef(false);
   const noticeTimer = useRef<number | undefined>(undefined);
   const data = useMemo(() => storefront(boot?.catalog), [boot?.catalog]);
@@ -113,6 +120,10 @@ function LiveApp() {
   }, [dark]);
 
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
+
+  useEffect(() => {
+    if (!isStore && location.hash === '#linha-do-tempo') document.getElementById('linha-do-tempo')?.scrollIntoView();
+  }, []);
 
   function notify(message: string) {
     setNotice(message);
@@ -160,55 +171,51 @@ function LiveApp() {
     }
   }
 
-  const accountLinks = [
-    ['/','Início'], ['/loja','NORDEN Store'], ['/usuario','Área do cliente'], ['/gerencia','Gerência'],
-    ...(!boot?.user ? [['/usuario/entrar','Entrar'], ['/usuario/cadastro','Criar conta']] : []),
-  ];
-  const links = accountLinks.map(([href, label]) => <a key={href} href={href} className="rounded-lg px-2 py-2 text-sm hover:text-[var(--accent)]" aria-current={location.pathname === href ? 'page' : undefined}>{label}</a>);
+  const staff = boot?.user && boot.user.role !== 'cliente';
+  const accountPath = staff ? '/gerencia' : '/usuario';
+  const account = <a className="experience-secondary" href={boot?.user ? accountPath : '/usuario/entrar'}><UserRound size={18} aria-hidden="true" />{boot?.user ? 'Minha área' : 'Entrar'}</a>;
   const setCartOpen = (open: boolean) => { if (open) location.assign('/usuario/carrinho'); };
   return (
     <MotionConfig reducedMotion="user">
       <a href="#conteudo" className="sr-only focus:not-sr-only">Ir para o conteúdo</a>
-      <header onKeyDown={(event) => {
-        if (event.key === 'Escape' && menu) {
-          setMenu(false);
-          menuButton.current?.focus();
-        }
-      }} className="sticky top-0 z-[var(--layer-header)] border-b border-[var(--border-subtle)] bg-[var(--bg-header)] backdrop-blur">
-        <div className="mx-auto flex min-h-16 max-w-[1240px] items-center justify-between gap-1.5 px-3 sm:gap-2 sm:px-8">
-          <a href="/" aria-label="NORDEN, página inicial"><NordenLogo /></a>
-          <nav className="hidden items-center lg:flex" aria-label="Navegação principal">{links}</nav>
-          <div className="flex items-center gap-1 min-[375px]:gap-2">
-            <button type="button" className={utility + ' max-[374px]:hidden'} onClick={() => setDark(!dark)} aria-label={dark ? 'Ativar modo claro' : 'Ativar modo escuro'}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
-            <a href="/usuario/carrinho" className={utility + ' relative'} aria-label={`Sacola, ${cartCount} itens`}><ShoppingBag size={17} />{cartCount > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-[var(--accent)] px-1 text-[10px] text-[var(--accent-fg)]">{cartCount}</span>}</a>
-            <a href={paths.booking} className={primary + ' max-[374px]:px-2.5'}>Agendar</a>
-            <button type="button" className={utility + ' lg:hidden'} ref={menuButton} onClick={() => setMenu(!menu)} aria-label={menu ? 'Fechar menu' : 'Abrir menu'} aria-controls={menu ? "mobile-navigation" : undefined} aria-expanded={menu}><Menu size={19} /></button>
-          </div>
+      <div className="experience-shell">
+        <aside className="experience-sidebar">
+          <Brand />
+          <div><p className="experience-eyebrow">Sua experiência</p><nav className="experience-nav" aria-label="Navegação principal">{navigationLinks(navigation)}</nav></div>
+          <div className="experience-sidefoot">{account}<a className="experience-link" href="/gerencia">Acesso da equipe</a></div>
+        </aside>
+        <div className="experience-body">
+          <header className="experience-top">
+            <Brand /><span className="experience-top-label">Seu espaço NORDEN</span>
+            <div className="experience-top-actions">
+              <button type="button" className="experience-icon" onClick={() => setDark(!dark)} aria-label={dark ? 'Ativar modo claro' : 'Ativar modo escuro'}>{dark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}</button>
+              <a href={accountPath + '/notificacoes'} className="experience-icon experience-notifications" aria-label="Notificações"><Bell size={20} aria-hidden="true" /></a>
+              <a href="/usuario/carrinho" className="experience-icon" aria-label={`Sacola, ${cartCount} ${cartCount === 1 ? 'item' : 'itens'}`}><ShoppingBag size={20} aria-hidden="true" />{cartCount > 0 && <b>{cartCount}</b>}</a>
+              <a href={accountPath} className="experience-icon experience-avatar" aria-label="Minha conta"><UserRound size={20} aria-hidden="true" /></a>
+            </div>
+          </header>
+          <main id="conteudo" tabIndex={-1} className="experience-content">
+            {!boot && (loadError ? <div className="experience-load-error" role="alert">
+              Não foi possível carregar o catálogo. <button type="button" className="experience-link" onClick={() => { setLoadError(false); setRefresh((value) => value + 1); }}>Tentar novamente</button>
+            </div> : <p className="sr-only" role="status">Carregando catálogo…</p>)}
+            <Suspense fallback={<p role="status">Carregando loja…</p>}>
+              {isStore ? <StoreContent {...data} keepFiltersInUrl cartNotice={notice} loading={!boot} {...{ addToCart, addingId, cartCount, setCartOpen, startBookingWithService }} /> :
+                <LiveHome {...data} loaded={Boolean(boot)} />}
+            </Suspense>
+            <footer className="experience-footer"><a href="/contato">Informações do salão</a><a href="/privacidade">Privacidade</a><a href="/termos">Termos</a></footer>
+          </main>
         </div>
-        {menu && <nav id="mobile-navigation" className="grid gap-1 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 lg:hidden" aria-label="Menu principal">
-          {links}
-          <button type="button" className="px-2 py-2 text-left text-sm min-[375px]:hidden" onClick={() => setDark(!dark)}>{dark ? 'Ativar modo claro' : 'Ativar modo escuro'}</button>
-        </nav>}
-      </header>
-      <main id="conteudo" tabIndex={-1} className="min-h-[calc(100svh-4rem)]">
-        {!boot && (loadError ? (
-          <div className="mx-auto max-w-[1240px] px-4 py-5 sm:px-8" role="alert">
-            Não foi possível carregar o catálogo. <button type="button" className="underline" onClick={() => { setLoadError(false); setRefresh(refresh + 1); }}>Tentar novamente</button>
-          </div>
-        ) : <p className="sr-only" role="status">Carregando catálogo…</p>)}
-        <Suspense fallback={<p className="mx-auto max-w-[1240px] px-4 py-5 sm:px-8" role="status">Carregando página…</p>}>
-          {isStore ? <StoreContent {...data} keepFiltersInUrl cartNotice={notice} loading={!boot} {...{ addToCart, addingId, cartCount, setCartOpen, startBookingWithService }} /> :
-            <LandingContent {...data} {...{ addToCart, addingId, setCartOpen, startBookingWithService }} live setCurrentView={go} switchRole={() => go('client')} />}
-        </Suspense>
-      </main>
-      <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-footer)]">
-        <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-5 px-4 py-8 text-sm text-[var(--text-muted)] sm:px-8">
-          <a href="/" aria-label="NORDEN, página inicial"><NordenLogo /></a>
-          <p>Criação de {creators}.</p>
-          <div className="flex gap-4"><a href="/privacidade" className="hover:underline">Privacidade</a><a href="/termos" className="hover:underline">Termos</a></div>
-        </div>
-      </footer>
-      <div role="status" aria-live="polite" className={notice ? 'fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[var(--layer-toast)] max-w-[calc(100%-2rem)] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 text-sm shadow-lg' : 'sr-only'}>{notice}</div>
+      </div>
+      <nav className="experience-tabs" aria-label="Acesso rápido">
+        {navigationLinks(navigation.slice(0, 4))}
+        <button type="button" aria-haspopup="dialog" aria-controls="norden-mobile-menu" onClick={() => menu.current?.showModal()}><Menu size={21} aria-hidden="true" /><span>Mais</span></button>
+      </nav>
+      <dialog ref={menu} className="experience-menu" id="norden-mobile-menu" aria-labelledby="norden-menu-title">
+        <div className="experience-heading"><h2 id="norden-menu-title">Sua experiência</h2><button type="button" className="experience-icon" aria-label="Fechar menu" onClick={() => menu.current?.close()}><X size={20} aria-hidden="true" /></button></div>
+        <nav className="experience-nav" aria-label="Outras páginas">{navigationLinks(navigation.slice(4))}<a href="/servicos"><Scissors size={21} aria-hidden="true" /> Serviços</a><a href="/gerencia"><UserRound size={21} aria-hidden="true" /> Acesso da equipe</a></nav>
+        {account}
+      </dialog>
+      <div role="status" aria-live="polite" className={notice ? 'experience-toast' : 'sr-only'}>{notice}</div>
     </MotionConfig>
   );
 }
