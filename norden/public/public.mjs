@@ -1,5 +1,6 @@
 import {state,esc,brand,icon,img,link,button,eyebrow,form,field,hidden,pageHead,sectionHead,empty,row,notice,
-  publicItems,find,money,cartCount,lines,select,q,banner,themeButton} from './ui.mjs';
+  publicItems,find,money,cartCount,lines,select,q,banner,themeButton,otherSessionLink} from './ui.mjs';
+import {alternateSession} from './session.mjs';
 export const accountHome=()=>state.data.user?.role==='cliente'?'/app':state.data.user?'/gestao':'/login';
 export function header() {
   return `<header class="site-header"><div class="wrap nav-bar">
@@ -162,9 +163,9 @@ export function authView(path,targetOverride='') {
   } else fields=mail+secret;
   const cta={login:'Entrar',register:'Criar conta',recover:'Solicitar recuperação',reset:'Salvar nova senha',verify:'Confirmar e-mail',redeem:'Ativar conta'}[code];
   return `<div class="auth-layout"><aside class="auth-image">${img('/assets/norden-auth.jpg','Logotipo oficial do NORDEN','', 'decoding="async"')}</aside>
-    <div class="auth-body">${eyebrow('CONTA NORDEN')}<h1>${title}</h1><p>${sub}</p>
+    <div class="auth-body">${eyebrow(alternateSession()?'OUTRA CONTA NORDEN':'CONTA NORDEN')}<h1>${title}</h1><p>${sub}</p>
     ${recover&&production&&!state.data.accountEmailEnabled?'':form(code,hidden('target',target)+hidden('token',token)+hidden('area',production&&code==='login'?(staff?'gerencia':'cliente'):'')+fields+button(cta))}
-    <div class="actions auth-links">${code==='login'?(link('/recuperar-senha','Esqueci minha senha','text-button'))+(!staff?link((production?'/usuario/cadastro':'/cadastro')+(target?'?voltar='+encodeURIComponent(target):''),'Criar conta','text-button'):''):
+    <div class="actions auth-links">${code==='login'?link('/recuperar-senha','Esqueci minha senha','text-button')+(!staff?link((production?'/usuario/cadastro':'/cadastro')+(target?'?voltar='+encodeURIComponent(target):''),'Criar conta','text-button'):'')+otherSessionLink(staff):
       link((production?'/usuario/entrar':'/login')+(target?'?voltar='+encodeURIComponent(target):''),'Ir para login','text-button')}</div>
     ${recover&&!state.data.accountEmailEnabled?link('/contato','Ver informações do salão','text-button'):''}
     ${isRegister?notice('Consulte a política de privacidade para saber como os dados são usados.')+link('/privacidade','Política de privacidade','text-button'):''}

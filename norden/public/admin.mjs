@@ -1,5 +1,5 @@
 import {state,esc,icon,img,link,button,eyebrow,form,field,hidden,textarea,select,check,multi,pair,pageHead,sectionHead,empty,row,notice,
-  publicItems,find,money,date,clock,when,status,lines,q,banner,titleOptions,addDays,dateKey,label} from './ui.mjs';
+  publicItems,find,money,date,clock,when,status,lines,q,banner,titleOptions,addDays,dateKey,label,photoUrl} from './ui.mjs';
 import {eventList,notifications,orderView,manualSections} from './client.mjs';
 
 const data=()=>state.data;
@@ -140,7 +140,7 @@ function treatment(ref,detail) {
         `<div class="actions">${button('Salvar rascunho','button outline','name="phase" value="draft"')}${button('Concluir e publicar','button primary','name="phase" value="finalize"')}</div>`))}
       </section>`:a?`<section class="panel section-gap">${manualSections(a.manual)}</section>`:''}
     ${a?`<section class="panel section-gap"><h2>Fotos privadas</h2>
-      ${lines(media,m=>`<div class="media-row">${img('/api/foto/'+m.id,m.kind)}<span>${esc(m.kind)}</span>${form('photoRemove',hidden('id',ref)+hidden('remove',m.id)+button('Excluir foto','button small outline','data-confirm="Excluir esta foto?"'))}</div>`,notice('Nenhuma foto anexada.'))}
+      ${lines(media,m=>`<div class="media-row">${img(photoUrl(m.id),m.kind)}<span>${esc(m.kind)}</span>${form('photoRemove',hidden('id',ref)+hidden('remove',m.id)+button('Excluir foto','button small outline','data-confirm="Excluir esta foto?"'))}</div>`,notice('Nenhuma foto anexada.'))}
       ${profile.photo_ok?form('photo',hidden('id',ref)+select('Tipo','kind',[['Antes','Antes'],['Depois','Depois']])+
         field('Foto','image','','file','accept="image/png,image/jpeg,image/webp" required')+check('O cliente autorizou esta foto especificamente.','authorized',false,'required')+button('Adicionar foto')):
         banner('O cliente precisa habilitar autorização de fotos privadas no perfil.')}</section>`:''}`;

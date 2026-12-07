@@ -1,12 +1,13 @@
 import {state,esc,api,action,brand,icon,link,button,form,empty,dataOf,selected,checked,find,guestCart,saveCart,
-  cartCount,loadingView,liveRoute,internalRoute,themeButton} from './ui.mjs';
+  cartCount,loadingView,liveRoute,internalRoute,themeButton,otherSessionLink} from './ui.mjs';
+import {accountArea,sessionScope} from './session.mjs';
 import {header,footer,landing,publicPage,authView,accountHome} from './public.mjs';
 import {clientPage,manualSections} from './client.mjs';
 import {adminPage} from './admin.mjs';
 
 const app=document.querySelector('#app');
 const toast=document.querySelector('#toast');
-let messageTimer,version=0;
+let messageTimer,version=0,loadedScope;
 const bookingKey='norden-booking';
 const checkoutKey='norden-checkout-pending';
 function pendingOrder(quote) {
@@ -52,7 +53,11 @@ function popup(message,error=false) {
   messageTimer=setTimeout(()=>{toast.innerHTML='';},4500);
 }
 async function load(entry=false) {
-  state.data=await api(entry?'boot?view=entry':'boot');
+  const requestedScope=sessionScope();
+  const data=await api(entry?'boot?view=entry':'boot');
+  if(requestedScope!==sessionScope()) return;
+  state.data=data;
+  loadedScope=requestedScope;
   state.dark=document.documentElement.classList.contains('dark');
 }
 try {
@@ -101,7 +106,7 @@ function workspace(body,path,admin) {
   const nav=admin?[...staffNav,...(user.role==='gestor'?adminNav:[])]:clientNav;
   return `<div class="workspace ${admin?'staff-workspace':'client-workspace'}"><aside class="sidebar" id="area-nav">${brand()}<div class="side-caption">${admin?(user.role==='gestor'?'Área de operação':'Área profissional'):'Sua experiência'}</div>
     <nav aria-label="Navegação da área">${nav.map(item=>navLink(item,path)).join('')}</nav>
-    <div class="side-foot">${link('/','Página inicial','side-link','home')}${form('logout',button('Sair','side-link'))}</div></aside>
+    <div class="side-foot">${link('/','Página inicial','side-link','home')}${link(admin?'/app':'/gestao',admin?'Área do cliente':'Gerência','side-link','user')}${otherSessionLink(admin,'side-link')}${form('logout',button('Sair','side-link'))}</div></aside>
     <div class="workspace-body"><header class="workspace-header"><div class="workspace-ident">${admin?`<button type="button" class="icon-button area-menu" aria-label="Menu da área" aria-controls="area-nav" aria-expanded="false" data-command="sideMenu">${icon('menu')}</button>`:`<span class="workspace-mobile-brand">${brand()}</span>`}
     <a href="${home}" class="workspace-name">${admin?'Gestão NORDEN':'Seu espaço NORDEN'}</a></div>
     <div class="workspace-actions">${themeButton()}${state.data.production?'':'<span class="demo-label">Demonstração</span>'}
@@ -117,7 +122,7 @@ function publicLayout(body,wide=false) {
 function gate(path,admin) {
   if(state.data.user) return empty('Esta área usa outro perfil','Saia da conta atual para entrar com o perfil correspondente.',
     `<div class="actions">${link(accountHome(),'Minha área','button outline')}${form('logout',button('Sair da conta'))}</div>`);
-  const login=state.data.production?(admin?'/gerencia/entrar':'/usuario/entrar'):'/login';
+  const login=admin?'/gestao/entrar':'/app/entrar';
   const register=state.data.production?'/usuario/cadastro':'/cadastro';
   return empty(admin?'Área da equipe NORDEN':'Entre na sua conta',admin?'O acesso à gerência é liberado por convite.':'Acesse seus agendamentos, cuidados e pedidos.',
     `<div class="actions">${link(login+'?voltar='+encodeURIComponent(liveRoute(path)),'Entrar','button primary')}${admin?'':link(register+'?voltar='+encodeURIComponent(liveRoute(path)),'Criar conta','button outline')}</div>`);
@@ -130,11 +135,16 @@ async function draw(routeChange=false) {
   if(previous==='/app/checkout'&&path!==previous) { state.quote=null; state.checkout=null; }
   if(routeChange&&path==='/app/agendar'&&(url.searchParams.has('servico')||url.searchParams.has('profissional'))&&
     (state.draft?.serviceId!==(url.searchParams.get('servico')||state.draft?.serviceId)||state.draft?.professionalId!==(url.searchParams.get('profissional')||state.draft?.professionalId))) state.draft=null;
-  const user=state.data.user, isAdmin=parts[0]==='gestao',isClient=parts[0]==='app';
-  const allows=isAdmin?user&&user.role!=='cliente':user?.role==='cliente';
   let body,detail;
   try {
-    if(state.data.entryOnly&&!entryPath(path)) await load();
+    if(loadedScope!==sessionScope()) {
+      app.setAttribute('aria-busy','true');
+      app.innerHTML=loadingView();
+      await load(entryPath(path));
+    } else if(state.data.entryOnly&&!entryPath(path)) await load();
+    if(stamp!==version) return;
+    const user=state.data.user,isAdmin=parts[0]==='gestao',isClient=parts[0]==='app';
+    const allows=isAdmin?user&&user.role!=='cliente':user?.role==='cliente';
     if((isAdmin||isClient)&&allows&&parts[2]) {
       const kind=parts[1]==='pedidos'?'pedido':['atendimentos','agendamentos','cuidados','jornada'].includes(parts[1])?'reserva':'';
       if(kind) {
@@ -172,10 +182,11 @@ async function draw(routeChange=false) {
   } catch(error) {
     if(stamp!==version) return;
     app.removeAttribute('aria-busy');
-    if(error.status===401) { await load(); go('/login?voltar='+encodeURIComponent(path),true); return; }
+    if(error.status===401) { await load(); go(loginFor(path),true); return; }
     app.innerHTML=publicLayout(empty('Não foi possível abrir a página',error.message,button('Tentar novamente','button primary','data-command="retry"')));
   }
 }
+const loginFor=path=>(accountArea(path)==='equipe'?'/gestao/entrar':'/app/entrar')+'?voltar='+encodeURIComponent(path);
 const parseAddress=fields=>Object.fromEntries(['zip','street','number','extra','district','city','state'].map(key=>[key,fields[key]??'']));
 const checkedFields=(form,fields)=>Object.fromEntries(fields.map(key=>[key,checked(form,key)]));
 const selectedFields=(form,fields)=>Object.fromEntries(fields.map(key=>[key,selected(form,key)]));
@@ -243,7 +254,7 @@ async function booking(form,fields) {
   }
   if(state.data.user?.role!=='cliente') {
     saveDraft();
-    go('/login?voltar=%2Fapp%2Fagendar');
+    go(loginFor('/app/agendar'));
     return;
   }
   try {
@@ -369,11 +380,15 @@ async function dispatch(name,form,fields,phase) {
   }
   if(name==='logout') {
     await action('logout');
-    state.draft=null;
-    saveDraft();
-    forgetOrder();
-    if(state.data.production) { location.replace('/');return; }
-    await load();go('/',true);popup('Sessão encerrada.');return;
+    const staff=accountArea()==='equipe';
+    if(!staff) {
+      state.draft=null;
+      saveDraft();
+      forgetOrder();
+    }
+    await load(true);
+    go(staff?'/gestao/entrar':'/app/entrar',true);
+    popup('Sessão encerrada.');return;
   }
   if(name==='recover') {
     await action('recover',fields);
@@ -384,7 +399,7 @@ async function dispatch(name,form,fields,phase) {
   if(name==='reset'||name==='verify') {
     await action(name,fields);
     await load();
-    go(name==='reset'?'/login':accountHome(),true);
+    go(name==='reset'?'/app/entrar':accountHome(),true);
     popup(name==='reset'?'Senha atualizada.':'E-mail confirmado.');
     return;
   }
@@ -520,7 +535,7 @@ document.addEventListener('submit',async event=>{
   if(submitter) { submitter.disabled=true; submitter.textContent='Enviando…'; }
   try { await dispatch(form.dataset.form,form,fields,phase); }
   catch(error) {
-    if(error.status===401&&state.data.user&&form.dataset.form!=='login') { await load();go('/login?voltar='+encodeURIComponent(location.pathname));popup('Sessão expirada. Entre novamente.',true); }
+    if(error.status===401&&state.data.user&&form.dataset.form!=='login') { await load();go(loginFor(location.pathname));popup('Sessão expirada. Entre novamente.',true); }
     else if(form.isConnected) blankError(form,error);
     else popup(error.message,true);
   } finally {
@@ -616,6 +631,7 @@ document.addEventListener('keydown',event=>{
   if(trigger) { trigger.click();trigger.focus(); }
 });
 window.addEventListener('popstate',()=>draw(true));
+window.addEventListener('pageshow',event=>{ if(event.persisted) init(); });
 async function init() {
   app.setAttribute('aria-busy','true');
   app.innerHTML=loadingView();

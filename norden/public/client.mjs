@@ -1,5 +1,5 @@
 import {state,esc,icon,img,link,button,eyebrow,form,field,hidden,textarea,select,check,multi,pair,pageHead,sectionHead,empty,row,notice,
-  publicItems,find,money,date,clock,when,status,lines,q,banner,titleOptions,guestCart,addDays,dateKey,label} from './ui.mjs';
+  publicItems,find,money,date,clock,when,status,lines,q,banner,titleOptions,guestCart,addDays,dateKey,label,photoUrl} from './ui.mjs';
 
 const data=()=>state.data;
 const bookingHref=id=>'/app/agendamentos/'+id;
@@ -130,7 +130,7 @@ function treatmentView(ref,data,care) {
       ${row('Observações',a.summary||'Sem observações')}${a.return_on?row('Retorno sugerido',a.return_on):''}
       ${link(careHref(ref),'Abrir manual de cuidados','button outline','book')}</section>
       <section class="panel"><h2>Produtos realmente usados</h2>${productLines(a.used)}<h2 class="section-gap">Recomendações para manutenção</h2>${productLines(a.recommended)}</section></div>
-    ${media.length?`<section class="section-gap"><h2>Fotos privadas</h2><div class="gallery-grid">${media.map(m=>`<figure>${img('/api/foto/'+m.id,m.kind)}<figcaption>${esc(m.kind)}</figcaption></figure>`).join('')}</div></section>`:''}
+    ${media.length?`<section class="section-gap"><h2>Fotos privadas</h2><div class="gallery-grid">${media.map(m=>`<figure>${img(photoUrl(m.id),m.kind)}<figcaption>${esc(m.kind)}</figcaption></figure>`).join('')}</div></section>`:''}
     ${state.data.catalog.info.reviews?`<section class="panel section-gap"><h2>Avaliar atendimento</h2>${form('review',hidden('id',ref)+
       select('Nota','rating',[[5,'5 — excelente'],[4,'4'],[3,'3'],[2,'2'],[1,'1']],review?.rating??5)+textarea('Comentário','comment',review?.comment??'','maxlength="700"')+
       check('Autorizo publicar o comentário após moderação.','publishOk',Boolean(review?.publish_ok))+button('Salvar avaliação'))}</section>`:''}`;

@@ -4,6 +4,7 @@ import { Bell, BookOpen, CalendarDays, Clock, History, Home, Menu, Moon, Package
 import { MotionConfig } from 'motion/react';
 import { LiveHome, servicePhoto } from './views/LiveHome';
 import type { StorefrontProduct, ServiceItem } from './types';
+import { guestCartKey, sessionApi } from '../../norden/public/session.mjs';
 import './index.css';
 import '../../norden/public/assets/norden-experience.css';
 
@@ -17,10 +18,9 @@ type Catalog = {
   compatibility: { service_id: string; professional_id: string }[];
 };
 type Cart = { items: { id: string; quantity: number }[] };
-type Boot = { user: { role: 'cliente' | 'profissional' | 'gestor' } | null; catalog: Catalog; cart?: Cart };
+type Boot = { user: { id: string; role: 'cliente' | 'profissional' | 'gestor' } | null; catalog: Catalog; cart?: Cart };
 
 const isStore = location.pathname.replace(/\/$/, '') === '/loja';
-const cartKey = 'norden-cart';
 const themeKey = 'norden_theme';
 const navigation = [
   ['/', 'Início', Home], ['/usuario/agendar', 'Reservar', CalendarDays], ['/usuario/agendamentos', 'Agenda', Clock],
@@ -40,12 +40,12 @@ function navigationLinks(items: ReadonlyArray<(typeof navigation)[number]>) {
   </a>);
 }
 
-async function api<T>(path: string, body?: object): Promise<T> {
+async function api<T>(path: string, body?: object, account?: string): Promise<T> {
   const signal = AbortSignal.timeout(12000);
-  const response = await fetch('/api/' + path, body ? {
+  const response = await fetch(sessionApi(path), body ? {
     method: 'POST',
     signal,
-    headers: { 'Content-Type': 'application/json', 'X-Norden-Request': '1' },
+    headers: { 'Content-Type': 'application/json', 'X-Norden-Request': '1', ...(account ? { 'X-Norden-Account': account } : {}) },
     body: JSON.stringify(body),
   } : { cache: 'no-store', signal });
   const data = await response.json().catch(() => null);
@@ -56,7 +56,7 @@ async function api<T>(path: string, body?: object): Promise<T> {
 
 function guestCart(): Record<string, number> {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(cartKey) ?? '{}');
+    const saved: unknown = JSON.parse(localStorage.getItem(guestCartKey()) ?? '{}');
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
       return Object.fromEntries(Object.entries(saved).filter(([, qty]) => Number.isInteger(qty) && qty > 0 && qty <= 99));
     }
@@ -142,7 +142,7 @@ function LiveApp() {
     setAddingId(id);
     try {
       if (boot.user) {
-        const updated = await api<Cart>('action/cartItem', { productId: id, delta: quantity });
+        const updated = await api<Cart>('action/cartItem', { productId: id, delta: quantity }, boot.user.id);
         setCart(Object.fromEntries(updated.items.map((item) => [item.id, item.quantity])));
       } else {
         const stored = guestCart();
@@ -151,7 +151,7 @@ function LiveApp() {
         const available = product && 'availableStock' in product ? product.availableStock : 0;
         if (nextQuantity > Math.min(available, 99)) throw new Error('Quantidade indisponível em estoque.');
         const updated = { ...stored, [id]: nextQuantity };
-        try { localStorage.setItem(cartKey, JSON.stringify(updated)); }
+        try { localStorage.setItem(guestCartKey(), JSON.stringify(updated)); }
         catch { throw new Error('A sacola de visitante precisa de armazenamento. Entre na sua conta para comprar.'); }
         setCart(updated);
       }

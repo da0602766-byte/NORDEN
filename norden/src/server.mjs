@@ -22,11 +22,29 @@ function reply(response,body,status=200,type='application/json; charset=utf-8',e
   response.writeHead(status,{...secureHeaders,'Content-Type':type,'Cache-Control':'no-store',...extra});
   response.end(type.startsWith('application/json')?JSON.stringify(body):body);
 }
-function cookie(header) {
-  return /(?:^|;\s*)norden=([a-z0-9_-]{40,100})(?:;|$)/i.exec(header ?? '')?.[1] || '';
+const sessionCookies={cliente:'norden_cliente',equipe:'norden_equipe','cliente-outra':'norden_cliente_outra','equipe-outra':'norden_equipe_outra'};
+function cookie(header,name) {
+  const match=new RegExp('(?:^|;\\s*)'+name+'=([a-z0-9_-]{40,100})(?:;|$)','i').exec(header??'');
+  return match?.[1]??'';
 }
-function setSession(raw,secure) {
-  return 'norden='+raw+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+(raw?'1209600':'0')+(secure?'; Secure':'');
+function setSession(name,raw,secure) {
+  return name+'='+raw+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+(raw?'1209600':'0')+(secure?'; Secure':'');
+}
+async function requestSession(db,header,scope) {
+  if(!scope) {
+    const raw=cookie(header,'norden');
+    return {name:'norden',raw,user:await session(db,raw)};
+  }
+  if(!Object.hasOwn(sessionCookies,scope)) fail('Sessão inválida.');
+  const name=sessionCookies[scope];
+  const accepts=user=>user&&(scope.startsWith('cliente')?user.role==='cliente':['gestor','profissional'].includes(user.role));
+  const scoped=cookie(header,name);
+  const old=scope.endsWith('-outra')?'':cookie(header,'norden');
+  const oldUser=await session(db,old);
+  const compatibleLegacy=accepts(oldUser)?old:'';
+  const raw=scoped||compatibleLegacy;
+  const user=scoped?await session(db,scoped):compatibleLegacy?oldUser:null;
+  return {name,raw:accepts(user)?raw:'',user:accepts(user)?user:null,legacy:compatibleLegacy};
 }
 async function bodyOf(request,max=40_000) {
   const chunks=[];
@@ -44,13 +62,13 @@ async function bodyOf(request,max=40_000) {
     fail('Formulário inválido.');
   }
 }
-async function boot(db,user,view,production) {
+async function boot(db,user,view,production,scoped) {
   const today=local(now()).date;
   if(view==='entry'&&!user) return {user:null,today,entryOnly:true,catalog:{info:{}}};
   const settings=production?Promise.resolve(db.settings()).then(value=>({...value,payment:'presencial'})):db.settings();
   if(view==='storefront') {
     const [catalog,basket]=await Promise.all([publicCatalog(db,false,true,settings),user?.role==='cliente'?cart(db,user):undefined]);
-    return {user:user?{role:user.role}:null,today,catalog,cart:basket};
+    return {user:user?{role:user.role,...(scoped?{id:user.id}:{})}:null,today,catalog,cart:basket};
   }
   const data={user:identity(user),today};
   if(!user) return {...data,catalog:await publicCatalog(db,false,false,settings)};
@@ -94,7 +112,8 @@ export function createHandler({db,secure=false,outbox,deliver,production=false,l
       const routed=url.pathname==='/api/norden'?url.searchParams.get('__norden_path'):'';
       const path=routed?'/api/'+routed:url.pathname;
       url.searchParams.delete('__norden_path');
-      const raw=cookie(req.headers.cookie);
+      const scope=url.searchParams.get('sessao')??'';
+      url.searchParams.delete('sessao');
       if(req.method==='POST' && path.startsWith('/api/action/')) {
         const mime=(req.headers['content-type']??'').split(';',1)[0].trim().toLowerCase();
         const protocol=secure?'https:':'http:';
@@ -120,14 +139,25 @@ export function createHandler({db,secure=false,outbox,deliver,production=false,l
           }
         }
         const data=await bodyOf(req,name==='photo'?2_810_000:40_000);
-        const user=await session(db,raw);
-        const result=await actions[name](db,data,user,{raw,outbox,deliver,production});
-        if (Object.hasOwn(result,'cookie')) return reply(res,result.data,200,undefined,{'Set-Cookie':setSession(result.cookie,secure)});
+        const current=await requestSession(db,req.headers.cookie,scope);
+        const expectedAccount=req.headers['x-norden-account'];
+        if(expectedAccount!==undefined&&current.user?.id!==expectedAccount) fail('A sessão desta aba mudou. Entre novamente.',401);
+        if(scope) {
+          const clientScope=scope.startsWith('cliente');
+          if(name==='login') data.area=clientScope?'cliente':'gerencia';
+          if((name==='register'&&!clientScope)||(name==='redeem'&&clientScope)) fail('Use a área correspondente a esta conta.',403);
+        }
+        const result=await actions[name](db,data,current.user,{raw:current.raw,outbox,deliver,production});
+        if(Object.hasOwn(result,'cookie')) {
+          const cookies=[setSession(current.name,result.cookie,secure)];
+          if(current.legacy) cookies.push(setSession('norden','',secure));
+          return reply(res,result.data,200,undefined,{'Set-Cookie':cookies});
+        }
         return reply(res,result);
       }
       if(req.method==='GET' && path.startsWith('/api/')) {
-        const user=await session(db,raw);
-        if(path==='/api/boot') return reply(res,{...await boot(db,user,url.searchParams.get('view'),production),production,accountEmailEnabled:Boolean(outbox||deliver)});
+        const {user}=await requestSession(db,req.headers.cookie,scope);
+        if(path==='/api/boot') return reply(res,{...await boot(db,user,url.searchParams.get('view'),production,Boolean(scope)),production,accountEmailEnabled:Boolean(outbox||deliver)});
         if(path==='/api/disponibilidade') return reply(res,await availability(db,Object.fromEntries(url.searchParams),user));
         const [, , resource, ref, extra]=path.split('/');
         if(!ref||extra) fail('Registro indisponível.',404);

@@ -113,7 +113,7 @@ export const identityActions = {
       await db.run('UPDATE accounts SET password=? WHERE id=?',key,row.target);
       await db.run('DELETE FROM sessions WHERE account_id=?',row.target);
       await audit(db,row.target,'SENHA_REDEFINIDA','conta',row.target);
-      return {cookie:'',data:{ok:true}};
+      return {ok:true};
     });
   },
   async resend(db,_body,user,ctx) {

@@ -1,3 +1,5 @@
+import {alternateSession,guestCartKey,sessionApi} from './session.mjs';
+
 export const state={data:null,route:'',draft:null,adminSlots:null,quote:null,checkout:null};
 export const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const money=n=>(Number(n)/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -52,6 +54,13 @@ export function themeButton() {
   return `<button type="button" class="icon-button theme-switch" title="${label}" aria-label="${label}" data-command="theme">${icon(dark?'sun':'moon',18)}</button>`;
 }
 export const link=(href,text,klass='button',glyph='')=>`<a class="${klass}" href="${esc(href)}">${glyph?icon(glyph):''}${esc(text)}</a>`;
+export function otherSessionLink(staff,klass='text-button') {
+  const alternate=alternateSession();
+  const entry=staff?'/gestao':'/app';
+  const href=entry+(alternate?'?sessao=principal':'/entrar?sessao=outra');
+  return `<a class="${klass}" href="${liveRoute(href)}" target="_blank" rel="noopener">${alternate?'Abrir sessão principal':'Entrar com outra conta'}</a>`;
+}
+export const photoUrl=id=>sessionApi('foto/'+encodeURIComponent(id));
 export const button=(text,klass='button primary',attrs='')=>`<button class="${klass}" ${attrs}>${esc(text)}</button>`;
 export const brand=() => `<a class="brand" href="/">${img('/assets/norden-emblem.svg','', 'brand-image','width="48" height="60"')}<span><span class="wordmark">NORDEN</span> <span class="brand-sub">SALÃO MASCULINO</span></span></a>`;
 export const empty=(title,body='',cta='')=>`<div class="empty"><h3>${esc(title)}</h3>${body?`<p>${esc(body)}</p>`:''}${cta}</div>`;
@@ -80,13 +89,13 @@ export const checked=(form,name)=>Boolean(form.elements.namedItem(name)?.checked
 export const q=(key,fallback='')=>new URL(location.href).searchParams.get(key)??fallback;
 export function guestCart() {
   try {
-    const stored=JSON.parse(localStorage.getItem('norden-cart') ?? '{}');
+    const stored=JSON.parse(localStorage.getItem(guestCartKey()) ?? '{}');
     if(!stored||typeof stored!=='object'||Array.isArray(stored)) return {};
     return Object.fromEntries(Object.entries(stored).filter(([,quantity])=>Number.isInteger(quantity)&&quantity>=1&&quantity<=99));
   } catch { return {}; }
 }
 export function saveCart(value) {
-  try { localStorage.setItem('norden-cart',JSON.stringify(value)); return true; } catch { return false; }
+  try { localStorage.setItem(guestCartKey(),JSON.stringify(value)); return true; } catch { return false; }
 }
 export function cartCount() {
   return state.data.user?.role==='cliente' ? state.data.cart.items.reduce((sum,x)=>sum+x.quantity,0) :
@@ -95,9 +104,15 @@ export function cartCount() {
 export function lines(list,fn,fallback='') { return list.length ? list.map(fn).join('') : fallback; }
 export async function api(path,body) {
   const options={signal:AbortSignal.timeout(25000)};
-  if(body!==undefined) Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json','X-Norden-Request':'1'},body:JSON.stringify(body)});
+  if(body!==undefined) {
+    const headers={'Content-Type':'application/json','X-Norden-Request':'1'};
+    if(state.data?.user&&!/^(?:action\/)(?:login|register|redeem|recover|reset|verify)$/.test(path)) {
+      headers['X-Norden-Account']=state.data.user.id;
+    }
+    Object.assign(options,{method:'POST',headers,body:JSON.stringify(body)});
+  }
   let response;
-  try { response=await fetch('/api/'+path,options); }
+  try { response=await fetch(sessionApi(path),options); }
   catch { throw new Error('Não foi possível conectar ao NORDEN. Confira sua conexão e tente novamente.'); }
   let data;
   try { data=await response.json(); }

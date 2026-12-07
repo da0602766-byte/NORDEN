@@ -98,6 +98,40 @@ test('portais validam o papel e só gestores alteram o preço publicado',async t
   const bridged=(await f.get('norden?__norden_path=boot')).data;
   assert.equal(bridged.catalog.products.find(item=>item.id==='pomada').price,8425);
 });
+test('o mesmo navegador mantém equipe e duas contas de cliente separadas',async t=>{
+  const f=await fixture(t,{production:true});
+  const signIn=(scope,email,account)=>f.post('login?sessao='+scope,{email,password:pass},account);
+  await f.login(manager);
+  const legacy=f.sessions[manager];
+  f.sessions.browser=legacy;
+  assert.equal((await f.get('boot?sessao=equipe','browser')).data.user.id,manager);
+  assert.equal((await f.get('boot?sessao=cliente','browser')).data.user,null);
+  const first=await signIn('cliente','cliente@norden.example','browser');
+  assert.equal(first.status,200);
+  assert.match(first.cookie,/^norden_cliente=/);
+  assert.doesNotMatch(first.cookie,/\bnorden=/);
+  f.sessions.browser+='; '+first.cookie.split(';')[0];
+  const team=await signIn('equipe','gestor@norden.example','browser');
+  assert.equal(team.status,200);
+  assert.match(team.cookie,/^norden_equipe=/);
+  assert.match(team.cookie,/norden=;.*Max-Age=0/);
+  f.sessions.browser=first.cookie.split(';')[0]+'; '+team.cookie.split(';')[0];
+  const alternate=await signIn('cliente-outra','cliente2@norden.example','browser');
+  assert.equal(alternate.status,200);
+  assert.match(alternate.cookie,/^norden_cliente_outra=/);
+  f.sessions.browser+='; '+alternate.cookie.split(';')[0];
+  for(const [scope,id] of [['cliente',client],['equipe',manager],['cliente-outra',other]]) {
+    const current=await f.get('boot?sessao='+scope,'browser');
+    assert.equal(current.data.user.id,id);
+  }
+  assert.equal((await signIn('equipe-outra','cliente@norden.example','browser')).status,403);
+  assert.equal((await f.post('cartItem?sessao=cliente-outra',{productId:'pomada',delta:1},'browser',{'X-Norden-Account':client})).status,401);
+  const logout=await f.post('logout?sessao=cliente-outra',{},'browser');
+  assert.match(logout.cookie,/^norden_cliente_outra=;.*Max-Age=0/);
+  assert.equal((await f.get('boot?sessao=cliente-outra','browser')).data.user,null);
+  assert.equal((await f.get('boot?sessao=cliente','browser')).data.user.id,client);
+  assert.equal((await f.get('boot?sessao=equipe','browser')).data.user.id,manager);
+});
 test('cadastro cria só cliente, recuperação expira após uso e encerra sessões',async t=>{
   const f=await fixture(t);
   const email='teste@norden.example';
