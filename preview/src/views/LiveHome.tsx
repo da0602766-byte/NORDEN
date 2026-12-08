@@ -13,9 +13,10 @@ const shortcuts = [
   ['/loja', 'Loja', ShoppingBag], ['/usuario/realocacoes', 'NORDEN Flow', Sparkles],
 ] as const;
 
-export function LiveHome({ services, products, canBook, loaded }: {
+export function LiveHome({ services, products, professionals, canBook, loaded }: {
   services: ServiceItem[];
   products: StorefrontProduct[];
+  professionals: { id: string; name: string; specialty: string; image: string }[];
   canBook: boolean;
   loaded: boolean;
 }) {
@@ -55,6 +56,17 @@ export function LiveHome({ services, products, canBook, loaded }: {
             <a key={service.id} className="experience-tile" href={'/servicos/' + encodeURIComponent(service.id)}>
               <SafeImage className="experience-tile-image" src={service.image ?? servicePhoto(service.category)} alt="" />
               <div><small>{service.category} · {service.durationMin} min</small><h3>{service.name}</h3><strong>{formatBRL(service.priceCents)}</strong></div>
+            </a>
+          ))}
+        </div>
+      </section>}
+
+      {professionals.length > 0 && <section className="experience-section" aria-labelledby="norden-team-title">
+        <div className="experience-heading"><h2 id="norden-team-title">Equipe NORDEN</h2><a className="experience-link" href="/profissionais">Ver profissionais</a></div>
+        <div className="experience-care">
+          {professionals.slice(0,3).map((person) => (
+            <a key={person.id} href={'/usuario/agendar?profissional=' + encodeURIComponent(person.id)}>
+              <Scissors size={23} aria-hidden="true" /><div><h3>{person.name}</h3><p>{person.specialty}</p></div><ArrowRight size={17} aria-hidden="true" />
             </a>
           ))}
         </div>

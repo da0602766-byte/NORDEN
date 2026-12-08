@@ -6,6 +6,13 @@ const safeImage = value => {
   if (path && !/^\/assets\/[\w.-]+$/.test(path) && !/^https:\/\/[\w.-]+(?::\d+)?\/[^\s"'<>]+$/.test(path)) fail('Use uma imagem HTTPS ou um arquivo de /assets.');
   return path;
 };
+function affiliateLink(value) {
+  const text=str(value,'link de afiliado',2000);
+  if(!text) return '';
+  const url=URL.parse(text);
+  if(!url||url.protocol!=='https:'||url.username||url.password||/\s/.test(text)||!url.hostname.includes('.')) fail('Informe um link de afiliado HTTPS válido.');
+  return url.href;
+}
 async function links(db,table,owner,key,ids,foreign,registry) {
   const values=[...new Set(array(ids))];
   for (const value of values) if (typeof value!=='string'||!await db.get('SELECT 1 FROM '+registry+' WHERE id=?',value)) fail('Confira os vínculos selecionados.');
@@ -31,14 +38,14 @@ export async function publicCatalog(db,full=false,storefront=false,settingsPromi
   const [services,professionals,productRows,compatibility,serviceProducts,settings,gallery]=await Promise.all([
     db.all('SELECT * FROM services '+active+' ORDER BY rowid'),
     db.all('SELECT * FROM professionals '+active+' ORDER BY rowid'),
-    db.all('SELECT * FROM products '+active+' ORDER BY rowid'),
+    db.all(full?'SELECT p.*,a.affiliate_url FROM products p LEFT JOIN product_partners a ON a.product_id=p.id ORDER BY p.rowid':'SELECT * FROM products '+active+' ORDER BY rowid'),
     db.all(`SELECT ps.* FROM professional_services ps JOIN services s ON s.id=ps.service_id JOIN professionals p ON p.id=ps.professional_id ${full?'':'WHERE s.active=1 AND p.active=1'}`),
     db.all(`SELECT sp.* FROM service_products sp JOIN services s ON s.id=sp.service_id JOIN products p ON p.id=sp.product_id ${full?'':'WHERE s.active=1 AND p.active=1'}`),
     settingsPromise,
     storefront?[]:db.all('SELECT * FROM gallery '+(full?'':'WHERE authorized=1 AND active=1')+' ORDER BY rowid')
   ]);
   const products=productRows.map(row=>{
-    const {physical,reserved,threshold,...safe}=row;
+    const {physical,reserved,threshold,affiliate_url,...safe}=row;
     return full ? {...row,available:physical-reserved} : {...safe,available:physical-reserved};
   });
   const {headline,introduction,address,contact,hoursText,faq,pickup,cancellationHours,leadMinutes,bookingDays,payment,deliveryMax,reviews}=settings;
@@ -102,6 +109,11 @@ export const catalogActions = {
         price,promo:body.promo===''||body.promo==null ? null : integer(body.promo,'preço promocional',0,price),
         threshold:integer(body.threshold,'limite de estoque',0,99999),active:Number(body.active===true)});
       await links(db,'service_products','product_id',key,body.services,'service_id','services');
+      if(body.affiliateUrl!==undefined) {
+        const url=affiliateLink(body.affiliateUrl);
+        if(url) await db.run('INSERT INTO product_partners(product_id,affiliate_url) VALUES(?,?) ON CONFLICT(product_id) DO UPDATE SET affiliate_url=excluded.affiliate_url',key,url);
+        else await db.run('DELETE FROM product_partners WHERE product_id=?',key);
+      }
       await audit(db,user.id,'PRODUTO_SALVO','produto',key);
       return {id:key};
     });
@@ -137,15 +149,6 @@ export const catalogActions = {
       return {id:key,version};
     });
   },
-  async gallery(db,body,user) {
-    manager(user);
-    const key=await existing(db,'gallery',body.id);
-    const image=safeImage(body.image);
-    if (!image) fail('Informe a imagem.');
-    await upsert(db,'gallery',{id:key,title:str(body.title,'título',120,2),image,authorized:Number(body.authorized===true),active:Number(body.active===true)});
-    await audit(db,user.id,'GALERIA_ATUALIZADA','galeria',key);
-    return {id:key};
-  },
   async settings(db,body,user,{production=false}={}) {
     manager(user);
     const settings=await db.settings();
@@ -156,7 +159,10 @@ export const catalogActions = {
     for(const [key,[min,max]] of Object.entries(ranges)) settings[key]=integer(body[key],key,min,max);
     settings.payment=production?'presencial':selection(body.payment,['simulado','presencial'],'pagamento');
     settings.reviews=body.reviews===true;
-    settings.faq=array(body.faq,15).map(value=>[str(value[0],'pergunta',130,2),str(value[1],'resposta',500,2)]);
+    settings.faq=array(body.faq,15).map(value=>{
+      if(!Array.isArray(value)||value.length!==2) fail('Informe uma pergunta e uma resposta por item.');
+      return [str(value[0],'pergunta',130,2),str(value[1],'resposta',500,2)];
+    });
     return await db.tx(async ()=>{
       await db.run('UPDATE settings SET value=? WHERE id=1',encode(settings));
       await audit(db,user.id,'CONFIGURACOES_SALVAS','configuracao','salao');

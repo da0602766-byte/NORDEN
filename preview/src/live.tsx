@@ -65,7 +65,7 @@ function guestCart(): Record<string, number> {
 }
 
 function storefront(catalog?: Catalog) {
-  if (!catalog) return { services: [], products: [], canBook: false };
+  if (!catalog) return { services: [], products: [], professionals: [], canBook: false };
   const services: ServiceItem[] = catalog.services.filter((item) => item.active).map((item) => ({
     ...item, slug: item.id, active: true, priceCents: item.price, durationMin: item.duration,
     bufferMin: item.padding, careTemplateId: '',
@@ -80,7 +80,7 @@ function storefront(catalog?: Catalog) {
   }));
   const canBook = catalog.compatibility.some(({ service_id, professional_id }) =>
     services.some((service) => service.id === service_id) && catalog.professionals.some((professional) => professional.active && professional.id === professional_id));
-  return { services, products, canBook };
+  return { services, products, professionals: catalog.professionals.filter((person) => person.active), canBook };
 }
 
 function startBookingWithService(serviceId?: string | null, professionalId?: string | null) {
@@ -202,7 +202,7 @@ function LiveApp() {
               {isStore ? <StoreContent {...data} keepFiltersInUrl cartNotice={notice} loading={!boot} {...{ addToCart, addingId, cartCount, setCartOpen, startBookingWithService }} /> :
                 <LiveHome {...data} loaded={Boolean(boot)} />}
             </Suspense>
-            <footer className="experience-footer"><a href="/contato">Informações do salão</a><a href="/privacidade">Privacidade</a><a href="/termos">Termos</a></footer>
+            <footer className="experience-footer"><a href="/contato">Informações do salão</a><a href="/galeria">Galeria</a><a href="/privacidade">Privacidade</a><a href="/termos">Termos</a></footer>
           </main>
         </div>
       </div>

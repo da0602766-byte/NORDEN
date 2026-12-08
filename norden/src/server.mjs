@@ -5,11 +5,12 @@ import { resolve } from 'node:path';
 import { fail,local,now,openDatabase,parse } from './core.mjs';
 import { identity,identityActions,ownSafety,session,staff } from './identity.mjs';
 import { catalogActions,publicCatalog } from './catalog.mjs';
+import { galleryActions,galleryChunkSize,streamGallery } from './gallery.mjs';
 import { agendaActions,availability,flowView,listBookings } from './agenda.mjs';
 import { bookingDetails,careActions,journey,readMedia } from './care.mjs';
 import { addresses,cart,orderDetails,orders,storeActions } from './store.mjs';
 
-const actions=Object.freeze(Object.assign(Object.create(null),identityActions,catalogActions,agendaActions,careActions,storeActions));
+const actions=Object.freeze(Object.assign(Object.create(null),identityActions,catalogActions,agendaActions,careActions,storeActions,galleryActions));
 const publicRoot=fileURLToPath(new URL('../public',import.meta.url));
 const mimes={'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
   '.js':'text/javascript; charset=utf-8','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.svg':'image/svg+xml','.woff2':'font/woff2'};
@@ -62,6 +63,12 @@ async function bodyOf(request,max=40_000) {
     fail('Formulário inválido.');
   }
 }
+function notificationInfo({dedupe,...record}) {
+  const [kind,event,detail]=(dedupe??'').split(':');
+  const urgent=['system','payment','stock','cancel','move'].includes(kind)||
+    (kind==='flow'&&!detail)||(kind==='order'&&event==='CANCELADO')||(kind==='booking'&&/cancel|remarc/i.test(event??''));
+  return {...record,kind,urgent};
+}
 async function boot(db,user,view,production,scoped) {
   const today=local(now()).date;
   if(view==='entry'&&!user) return {user:null,today,entryOnly:true,catalog:{info:{}}};
@@ -78,7 +85,8 @@ async function boot(db,user,view,production,scoped) {
     catalog:publicCatalog(db,full,false,settings),
     bookings:listBookings(db,user),
     flow,
-    notifications:flow.then(()=>db.all('SELECT id,title,href,created,read_at FROM notifications WHERE account_id=? ORDER BY created DESC,rowid DESC LIMIT 150',user.id))
+    notifications:flow.then(()=>db.all('SELECT id,title,href,created,read_at,dedupe FROM notifications WHERE account_id=? ORDER BY created DESC,rowid DESC LIMIT 150',user.id))
+      .then(rows=>rows.map(notificationInfo))
   };
   if(user.role==='cliente') Object.assign(fields,{
     journey:journey(db,user),cart:cart(db,user),orders:orders(db,user),addresses:addresses(db,user),
@@ -138,8 +146,10 @@ export function createHandler({db,secure=false,outbox,deliver,production=false,l
             attempts.set(key,bucket);
           }
         }
-        const data=await bodyOf(req,name==='photo'?2_810_000:40_000);
         const current=await requestSession(db,req.headers.cookie,scope);
+        if(['galleryStart','galleryPart','galleryCancel','gallery','galleryRemove'].includes(name)&&current.user?.role!=='gestor') fail('Acesso reservado à gestão.',current.user?403:401);
+        const limit=name==='galleryPart'?Math.ceil(galleryChunkSize/3)*4+1000:name==='photo'?2_810_000:40_000;
+        const data=await bodyOf(req,limit);
         const expectedAccount=req.headers['x-norden-account'];
         if(expectedAccount!==undefined&&current.user?.id!==expectedAccount) fail('A sessão desta aba mudou. Entre novamente.',401);
         if(scope) {
@@ -156,6 +166,7 @@ export function createHandler({db,secure=false,outbox,deliver,production=false,l
         return reply(res,result);
       }
       if(req.method==='GET' && path.startsWith('/api/')) {
+        if(path.startsWith('/api/galeria/')) return await streamGallery(db,path.slice('/api/galeria/'.length),res,secureHeaders);
         const {user}=await requestSession(db,req.headers.cookie,scope);
         if(path==='/api/boot') return reply(res,{...await boot(db,user,url.searchParams.get('view'),production,Boolean(scope)),production,accountEmailEnabled:Boolean(outbox||deliver)});
         if(path==='/api/disponibilidade') return reply(res,await availability(db,Object.fromEntries(url.searchParams),user));

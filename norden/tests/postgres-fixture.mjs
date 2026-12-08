@@ -9,6 +9,9 @@ export async function testPostgres() {
   await postgres.exec(readFileSync(migration,'utf8'));
   const indexes=new URL('../../supabase/migrations/20261127004533_norden_query_indexes.sql',import.meta.url);
   await postgres.exec(readFileSync(indexes,'utf8'));
+  await postgres.exec('CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN');
+  const gallery=new URL('../../supabase/migrations/20261208020920_galeria_e_parcerias.sql',import.meta.url);
+  await postgres.exec(readFileSync(gallery,'utf8'));
   let pending=Promise.resolve();
   const pool={
     async connect() {

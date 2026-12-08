@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { array,audit,day,email,encode,fail,hash,id,integer,minute,now,parse,password,selection,str,token } from './core.mjs';
+import { array,audit,day,email,encode,fail,hash,id,integer,minute,notifyManagers,now,parse,password,selection,str,token } from './core.mjs';
 
 export const client = user => {
   if (user?.role !== 'cliente') fail('Acesse sua conta de cliente.',user ? 403 : 401);
@@ -97,11 +97,19 @@ export const identityActions = {
     const account = await db.get('SELECT id FROM accounts WHERE email=? AND active=1',target);
     if (account) {
       const raw=await db.tx(async ()=>{
-        await db.run("UPDATE tokens SET used=? WHERE target=? AND purpose='redefinir' AND used IS NULL",now(),account.id);
+        const recent=await db.get("SELECT 1 FROM tokens WHERE target=? AND purpose='redefinir' AND used IS NULL AND expiry>?",account.id,now()+29*minute);
+        if(recent) return null;
         return await issue(db,'redefinir',account.id);
       });
-      try { await deliver(ctx,target,'redefinir',raw); }
-      catch { console.error('Falha na recuperação por e-mail NORDEN'); }
+      if(raw) {
+        try { await deliver(ctx,target,'redefinir',raw); }
+        catch {
+          console.error('Falha na recuperação por e-mail NORDEN');
+          await db.run('UPDATE tokens SET used=? WHERE digest=?',now(),hash(raw));
+          try { await notifyManagers(db,'Falha no envio de recuperação de senha','/gestao/configuracoes','system:mail:'+Math.floor(now()/(60*minute))); }
+          catch { console.error('Falha ao registrar aviso de e-mail NORDEN'); }
+        }
+      }
     }
     return {ok:true};
   },
@@ -112,6 +120,7 @@ export const identityActions = {
       const row=await consume(db,'redefinir',body.token);
       await db.run('UPDATE accounts SET password=? WHERE id=?',key,row.target);
       await db.run('DELETE FROM sessions WHERE account_id=?',row.target);
+      await db.run("UPDATE tokens SET used=? WHERE target=? AND purpose='redefinir' AND used IS NULL",now(),row.target);
       await audit(db,row.target,'SENHA_REDEFINIDA','conta',row.target);
       return {ok:true};
     });
@@ -140,12 +149,17 @@ export const identityActions = {
     manager(user);
     const target=email(body.email);
     const role=selection(body.role,['profissional','gestor'],'papel');
-    const professionalId=role==='profissional' ? str(body.professionalId,'profissional',80,1) : '';
-    if (role==='profissional' && !await db.get('SELECT 1 FROM professionals WHERE id=? AND account_id IS NULL',professionalId)) fail('Escolha um profissional sem conta vinculada.');
+    const professionalId=role==='profissional'?str(body.professionalId,'profissional',80):'';
+    if (professionalId&&!await db.get('SELECT 1 FROM professionals WHERE id=? AND account_id IS NULL',professionalId)) fail('Escolha um profissional sem conta vinculada.');
+    const professional=role==='profissional'&&!professionalId?{
+      specialty:str(body.specialty,'especialidades',140,2),
+      description:str(body.description,'apresentação',800,3),
+      services:[...new Set(array(body.services,50).map(value=>str(value,'serviço',80,1)))]
+    }:null;
     if (await db.get('SELECT 1 FROM accounts WHERE email=?',target)) fail('Este e-mail já está cadastrado.',409);
     return await db.tx(async ()=>{
       await db.run("UPDATE tokens SET used=? WHERE target=? AND purpose='convite' AND used IS NULL",now(),target);
-      const raw=await issue(db,'convite',target,{role,professionalId},2*day);
+      const raw=await issue(db,'convite',target,{role,professionalId,professional},2*day);
       await audit(db,user.id,'CONVITE_GERADO','conta',professionalId || 'gestao');
       return {path:'/conta/convite?token='+raw};
     });
@@ -161,6 +175,15 @@ export const identityActions = {
       if (payload.professionalId) {
         const updated=await db.run('UPDATE professionals SET account_id=? WHERE id=? AND account_id IS NULL',account.id,payload.professionalId);
         if (!updated.changes) fail('Conta profissional já vinculada.',409);
+      }
+      if(payload.role==='profissional'&&!payload.professionalId) {
+        if(!payload.professional) fail('Solicite um novo convite para criar o perfil profissional.',410);
+        const ref=id(),{specialty,description,services}=payload.professional;
+        await db.run('INSERT INTO professionals(id,account_id,name,specialty,description) VALUES(?,?,?,?,?)',ref,account.id,account.name.slice(0,90),specialty,description);
+        for(const service of services) {
+          await db.run('INSERT INTO professional_services(professional_id,service_id) SELECT ?,id FROM services WHERE id=? AND active=1',ref,service);
+        }
+        await audit(db,account.id,'PERFIL_PROFISSIONAL_CRIADO','profissional',ref);
       }
       return {cookie:await startSession(db,account),data:{role:payload.role}};
     });

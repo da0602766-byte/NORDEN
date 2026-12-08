@@ -180,12 +180,26 @@ function profile() {
       textarea('Mensagem opcional','message','','maxlength="420"')+button('Enviar solicitação'))}
       ${lines(privacy,p=>row(p.kind,date(p.created),status(p.state)))}</section></div>`;
 }
+const notificationKinds={
+  booking:['Agenda','calendar'],confirmed:['Agenda','calendar'],cancel:['Agenda','calendar'],move:['Agenda','calendar'],opening:['NORDEN Flow','flow'],
+  flow:['NORDEN Flow','flow'],care:['Cuidados','book'],order:['Pedidos','bag'],stock:['Estoque','grid'],
+  system:['Sistema','shield'],payment:['Pagamento','bag']
+};
+function notificationCard(n) {
+  const {kind,urgent}=n;
+  const [category,glyph]=Object.hasOwn(notificationKinds,kind)?notificationKinds[kind]:['Atualização','bell'];
+  const target=/^\/(?![\/\\])[^\\\u0000-\u0020\u007f]*$/.test(n.href)?n.href:'';
+  return `<article class="line notification ${n.read_at?'':'unread'} ${urgent?'priority':'regular'}" data-notification-kind="${esc(kind)}">
+    <span class="notification-icon">${icon(glyph,21)}</span><div class="line-main">
+    <p class="notification-meta"><span>${category}</span>${urgent?'<span>Prioridade alta</span>':''}<span>${n.read_at?'Lida':'Nova'}</span></p>
+    ${target?`<a data-notification="${esc(n.id)}" class="line-title" href="${esc(target)}">${esc(n.title)}</a>`:`<h3>${esc(n.title)}</h3>`}
+    <p>${when(n.created)}</p></div>${!n.read_at?form('readNotifications',hidden('id',n.id)+button('Marcar como lida','button small outline')):''}</article>`;
+}
 function notifications() {
   const records=data().notifications;
   return `${pageHead('Notificações','Atualizações de horários, cuidados e pedidos.',records.some(n=>!n.read_at)?
     form('readNotifications',button('Marcar todas como lidas','button outline')):'')}
-    ${lines(records,n=>`<article class="line notification ${n.read_at?'':'unread'}"><div class="line-main"><a data-notification="${esc(n.id)}" class="line-title" href="${esc(n.href)}">${esc(n.title)}</a><p>${when(n.created)} · ${n.read_at?'Lida':'Nova'}</p></div>
-    ${!n.read_at?form('readNotifications',hidden('id',n.id)+button('Marcar como lida','button small outline')):''}</article>`,empty('Nenhuma notificação'))}`;
+    ${lines(records,notificationCard,empty('Nenhuma notificação'))}`;
 }
 export function cartView() {
   const signed=data().user?.role==='cliente';

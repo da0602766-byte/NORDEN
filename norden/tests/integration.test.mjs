@@ -3,9 +3,11 @@ import { test } from 'node:test';
 import { mkdtempSync,readFileSync,readdirSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { addDays,dateTime,local,now,openDatabase,weekday } from '../src/core.mjs';
 import { createServer } from '../src/server.mjs';
 import { seed,demoAccounts } from '../src/seed.mjs';
+import { mailDelivery } from '../src/mail.mjs';
 
 const pass='Norden-fixture-2026';
 const client='demo-cliente',other='demo-cliente-2',manager='demo-gestor',staff='demo-profissional';
@@ -98,6 +100,72 @@ test('portais validam o papel e só gestores alteram o preço publicado',async t
   const bridged=(await f.get('norden?__norden_path=boot')).data;
   assert.equal(bridged.catalog.products.find(item=>item.id==='pomada').price,8425);
 });
+test('galeria conserva bytes de uma imagem acima de 4,5 MB, restringe publicação e remove o original',async t=>{
+  const f=await fixture(t,{production:true});
+  await f.login(manager);
+  await f.login(client);
+  const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR0sAAAAASUVORK5CYII=','base64');
+  const text=Buffer.alloc(4_600_000,65);
+  text.set(Buffer.from('Teste\0'));
+  const chunk=Buffer.alloc(text.length+12);
+  chunk.writeUInt32BE(text.length);
+  chunk.write('tEXt',4);
+  text.copy(chunk,8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4,-4)),chunk.length-4);
+  const original=Buffer.concat([image.subarray(0,-12),chunk,image.subarray(-12)]);
+  assert.equal((await f.post('galleryStart',{size:50_000_001,mime:'image/png'},manager)).status,400);
+  assert.equal((await f.post('galleryStart',{size:original.length,mime:'image/png'},client)).status,403);
+  const {id}=await f.act('galleryStart',{size:original.length,mime:'image/png'},manager);
+  assert.equal((await f.request('/api/galeria/'+id)).status,404);
+  for(let offset=0;offset<original.length;offset+=2_000_000) {
+    const body={id,index:offset/2_000_000,data:original.subarray(offset,offset+2_000_000).toString('base64')};
+    await f.act('galleryPart',body,manager);
+    if(!offset) await f.act('galleryPart',body,manager);
+  }
+  await f.act('gallery',{title:'Imagem de teste',uploadId:id,active:true},manager,400);
+  const entry=await f.act('gallery',{title:'Imagem de teste',uploadId:id,authorized:true,active:true},manager);
+  const served=await f.request('/api/galeria/'+id);
+  assert.equal(served.status,200);
+  assert.equal(served.headers.get('content-type'),'image/png');
+  assert.deepEqual(served.data,original);
+  await f.act('gallery',{id:entry.id,title:'Imagem de teste',authorized:true,active:false},manager);
+  assert.equal((await f.request('/api/galeria/'+id)).status,404);
+  await f.act('galleryRemove',{id:entry.id},manager);
+  assert.equal((await f.db.get('SELECT 1 FROM gallery_uploads WHERE id=?',id)),undefined);
+});
+test('convite de profissional novo publica o perfil após o aceite e mantém a agenda dependente do expediente',async t=>{
+  const f=await fixture(t,{production:true});
+  await f.login(manager);
+  const invite=await f.act('invite',{email:'novo-profissional@norden.example',role:'profissional',
+    specialty:'Visagismo',description:'Especialista em acabamentos personalizados.',services:['corte']},manager);
+  assert.equal((await f.get('boot')).data.catalog.professionals.length,2);
+  const token=new URL(invite.path,'http://localhost').searchParams.get('token');
+  const accepted=await f.post('redeem',{token,name:'Novo Profissional',email:'novo-profissional@norden.example',phone:'11900000000',password:pass,confirm:pass});
+  assert.equal(accepted.status,200);
+  f.sessions.newStaff=accepted.cookie.split(';')[0];
+  const pub=(await f.get('boot')).data.catalog;
+  const professional=pub.professionals.find(item=>item.name==='Novo Profissional');
+  assert.ok(professional);
+  assert.ok(pub.compatibility.some(row=>row.professional_id===professional.id&&row.service_id==='corte'));
+  assert.equal((await f.get('boot','newStaff')).data.user.professionalId,professional.id);
+  const open=await f.get('disponibilidade?serviceId=corte&professionalId='+professional.id+'&date='+workingDay());
+  assert.deepEqual(open.data.slots,[]);
+});
+test('referência comercial fica restrita ao gestor e FAQ exige pares de campos',async t=>{
+  const f=await fixture(t,{production:true});
+  await f.login(manager);
+  const boot=(await f.get('boot',manager)).data;
+  const product={...boot.catalog.products.find(p=>p.id==='pomada'),active:true,threshold:3,
+    affiliateUrl:'https://parceiro.example/oferta?utm_source=norden'};
+  await f.act('product',{...product,affiliateUrl:'http://parceiro.example/oferta'},manager,400);
+  await f.act('product',product,manager);
+  assert.equal((await f.get('boot',manager)).data.catalog.products.find(p=>p.id==='pomada').affiliate_url,product.affiliateUrl);
+  assert.equal(Object.hasOwn((await f.get('boot?view=storefront')).data.catalog.products.find(p=>p.id==='pomada'),'affiliate_url'),false);
+  await f.act('settings',{...boot.settings,faq:['Formato inválido']},manager,400);
+  const faq=[['A loja abre aos sábados?','Consulte o horário atualizado.']];
+  await f.act('settings',{...boot.settings,faq},manager);
+  assert.deepEqual((await f.get('boot')).data.catalog.info.faq,faq);
+});
 test('o mesmo navegador mantém equipe e duas contas de cliente separadas',async t=>{
   const f=await fixture(t,{production:true});
   const signIn=(scope,email,account)=>f.post('login?sessao='+scope,{email,password:pass},account);
@@ -162,6 +230,19 @@ test('recuperação indisponível é uniforme e cadastro continua sem SMTP',asyn
   const result=await f.post('register',{email:'novo@norden.example',password:pass,confirm:pass,name:'Cliente Fictício',phone:'00000000000'});
   assert.equal(result.status,200);
   assert.match(result.cookie,/HttpOnly/);
+});
+test('provedor de conta recebe link da origem configurada e sinaliza recusa de envio',async()=>{
+  const env={NORDEN_RESEND_API_KEY:'chave-de-teste',NORDEN_MAIL_FROM:'contas@norden.example',NORDEN_SITE_URL:'https://norden.example'};
+  const send=mailDelivery(env,async(url,request)=>{
+    assert.equal(url,'https://api.resend.com/emails');
+    const message=JSON.parse(request.body);
+    assert.deepEqual(message.to,['cliente@norden.example']);
+    assert.match(message.text,/https:\/\/norden\.example\/conta\/redefinir\?token=teste/);
+    return new Response(null,{status:503});
+  });
+  const message={email:'cliente@norden.example',purpose:'redefinir',path:'/conta/redefinir?token=teste'};
+  await assert.rejects(send(message),/recusou/);
+  await assert.rejects(send({...message,path:'https://outro.example/'}),/Link de conta inválido/);
 });
 test('falha de envio preserva o cadastro e o retorno neutro de recuperação',async t=>{
   const f=await fixture(t,{outbox:undefined,deliver:async()=>{throw new Error('Falha de teste');}});

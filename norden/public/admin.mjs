@@ -191,6 +191,8 @@ function catalogPage(type,ref) {
     field('Tamanho ou unidade','size',item.size??''),amount('Alerta de estoque baixo','threshold',item.threshold??3))+
     field('Imagem (URL HTTPS ou /assets)','image',item.image??'')+textarea('Ingredientes','ingredients',item.ingredients??'')+
     textarea('Modo de uso','usage',item.usage??'')+textarea('Alertas','warnings',item.warnings??'')+
+    field('Link HTTPS de afiliado (opcional)','affiliateUrl',item.affiliate_url??'','url','maxlength="2000"')+
+    notice('Referência interna da parceria. A venda local continua na sacola da NORDEN.')+
     multi('Compatível com os serviços','services',asChoices(data().catalog.services),servicesFor(ref));
   return `${link('/gestao/'+type,'Voltar para '+title.toLowerCase(),'text-button')}${staffHead(item.name??'Novo '+name,'Edite conteúdo, relações e disponibilidade.')}
     <div class="split"><section class="panel">${form(action,hidden('id',item.id??'')+fields+button('Salvar '+name))}</section>
@@ -251,12 +253,14 @@ function ordersView(ref,detail) {
 }
 function content() {
   const {settings,catalog,reviews}=data();
-  const galleryForm=item=>form('gallery',hidden('id',item.id??'')+field('Título','title',item.title??'','text','required')+
-    field('Imagem (URL HTTPS ou /assets)','image',item.image??'','text','required')+
+  const galleryForm=item=>form('gallery',hidden('id',item.id??'')+field('Título','title',item.title??'','text','required maxlength="120"')+
+    field(item.id?'Substituir imagem':'Selecionar imagem','image','','file',`accept="image/jpeg,image/png,image/webp" ${item.id?'':'required'}`)+
+    notice('JPEG, PNG ou WebP. Envio de até 50 MB. Arquivos maiores passam por uma tentativa de redução sem compressão com perdas.')+
+    '<p data-gallery-progress class="hint" role="status"></p>'+
     check('Tenho autorização específica para publicação.','authorized',Boolean(item.authorized))+
     check('Exibir na galeria.','active',item.active!==0)+button('Salvar imagem'));
   return `${staffHead('Conteúdo público','Organize a galeria e modere avaliações autorizadas.',link('/gestao/configuracoes#conteudo','Editar textos e contato','button outline'))}
-  <div class="split"><section class="panel"><h2>Galeria</h2>${lines(catalog.gallery,item=>`<details class="disclosure"><summary>${esc(item.title)}</summary>${galleryForm(item)}</details>`)}
+  <div class="split"><section class="panel"><h2>Galeria</h2>${lines(catalog.gallery,item=>`<details class="disclosure"><summary>${esc(item.title)}</summary>${galleryForm(item)}${form('galleryRemove',hidden('id',item.id)+button('Remover imagem','button outline','data-confirm="Remover esta imagem da galeria?"'))}</details>`)}
     <details class="disclosure"><summary>Adicionar imagem</summary>${galleryForm({})}</details></section>
     <section class="panel"><h2>Avaliações</h2>
     ${!settings.reviews?banner('O módulo de avaliações está desativado nas configurações.'):''}
@@ -264,6 +268,10 @@ function content() {
     ${form('moderate',hidden('id',r.booking_id)+select('Publicação','status',[['PUBLICADA','Publicar'],['REJEITADA','Rejeitar']],r.moderation)+button('Salvar moderação','button outline small'))}</div></article>`,
     empty('Nenhuma avaliação para moderar'))}</section></div>`;
 }
+const faqItem=([question='',answer='']=[])=>`<fieldset class="faq-editor-item" data-faq-item>
+  <legend>Pergunta frequente</legend>${field('Pergunta','faqQuestion',question,'text','required maxlength="130"')}
+  ${textarea('Resposta','faqAnswer',answer,'required maxlength="500" rows="3"')}
+  ${button('Remover pergunta','text-button','type="button" data-command="removeFaq"')}</fieldset>`;
 function settings() {
   const {settings:s,catalog}=data();
   const nums=[['Antecedência para agendar (min)','leadMinutes'],['Horizonte da agenda (dias)','bookingDays'],['Prazo para cancelar (h)','cancellationHours'],
@@ -273,13 +281,18 @@ function settings() {
   <div class="split"><section class="panel"><h2>Salão e regras</h2>${form('settings',textarea('Título da página inicial (duas linhas)','headline',s.headline,'required')+
     textarea('Apresentação','introduction',s.introduction,'required')+pair(field('Endereço','address',s.address),field('Contato','contact',s.contact),
     field('Horário ao público','hoursText',s.hoursText))+textarea('Instruções de retirada','pickup',s.pickup)+
-    textarea('Perguntas frequentes (pergunta | resposta por linha)','faq',s.faq.map(x=>x.join(' | ')).join('\n'))+
+    `<section class="faq-editor"><h3>Perguntas frequentes</h3><div data-faq-list>${s.faq.map(faqItem).join('')}</div>
+      <template data-faq-template>${faqItem()}</template>${button('Adicionar pergunta','button outline','type="button" data-command="addFaq"')}</section>`+
     pair(...nums.map(([title,key])=>amount(title,key,s[key])))+
     (data().production?notice('Forma de pagamento: presencial.'):select('Pagamento','payment',[['simulado','Simulado'],['presencial','Presencial']],s.payment))+
     check('Habilitar avaliações após atendimento.','reviews',s.reviews)+notice('Fuso da agenda: America/Sao_Paulo. Notificações internas estão ativas.')+button('Salvar configurações'))}</section>
-    <aside class="panel"><h2>Convites de equipe</h2>${form('invite',field('E-mail','email','','email','required')+
+    <aside class="panel"><h2>Convites de equipe</h2>${notice(data().accountEmailEnabled?'E-mail de conta configurado.':'E-mails de conta aguardam a configuração de um remetente.') }${form('invite',field('E-mail','email','','email','required')+
       select('Papel','role',[['profissional','Profissional'],['gestor','Gestor']])+
-      select('Profissional sem conta, quando aplicável','professionalId',titleOptions(catalog.professionals.filter(p=>!p.account_id)))+
+      select('Perfil profissional','professionalId',titleOptions(catalog.professionals.filter(p=>!p.account_id),'Criar novo perfil'))+
+      '<fieldset class="choice-list" data-invite-profile><legend>Novo perfil profissional</legend>'+
+      field('Especialidades','specialty','','text','required maxlength="140"')+textarea('Apresentação pública','description','','required maxlength="800" rows="3"')+
+      multi('Serviços que oferece','services',asChoices(catalog.services.filter(s=>s.active)))+'</fieldset>'+
+      notice('Novos profissionais aparecem no catálogo após aceitar o convite. Cadastre o expediente para liberar a agenda.')+
       button('Gerar convite')+'<div data-invite-result aria-live="polite"></div>')}
     <h2 class="section-gap">Solicitações de privacidade</h2>${lines(data().privacy,p=>`<article class="line"><div class="line-main"><h3>${esc(p.client_name)} · ${esc(p.kind)}</h3>
     <p>${when(p.created)} · ${esc(p.message)}</p>${form('privacyState',hidden('id',p.id)+select('Solicitação','state',stateOpts(['ABERTA','EM_ANALISE','RESPONDIDA']).slice(1),p.state)+

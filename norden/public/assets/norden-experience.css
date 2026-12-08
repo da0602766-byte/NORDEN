@@ -128,6 +128,24 @@
 .experience-client-heading h1 { line-height: 1.08; letter-spacing: -.055em; }
 #linha-do-tempo { scroll-margin-top: 80px; }
 
+.faq-editor > div { display: grid; gap: 12px; margin: 10px 0; }
+.faq-editor-item { display: grid; gap: 8px; min-inline-size: 0; padding: 11px; border: 1px solid var(--border-strong); border-radius: 10px; }
+.faq-editor-item legend { padding-inline: 4px; font-size: .8rem; color: var(--text-muted); }
+.faq-editor-item textarea, [data-invite-profile] textarea { min-height: 0; resize: none; }
+.faq-editor-item .text-button { justify-self: start; }
+.notification { align-items: start; gap: 12px; }
+.notification-icon { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 12px; background: var(--bg-surface-alt); color: var(--accent); }
+.notification.priority .notification-icon { color: var(--status-warn); background: color-mix(in srgb, var(--status-warn) 16%, var(--bg-surface-alt)); }
+.notification.unread.priority .notification-icon { animation: norden-flow-pulse .85s ease-out 2; }
+.notification .notification-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; margin: 0 0 3px; font-size: .76rem; font-weight: 650; }
+.notification.priority .notification-meta span:nth-child(2) { color: var(--status-warn); }
+.notification .form { margin: 0; }
+
+@media (max-width: 500px) {
+  .notification { display: grid; grid-template-columns: 42px minmax(0, 1fr); }
+  .notification .form { grid-column: 2; justify-self: start; }
+}
+
 @keyframes norden-experience-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes norden-flow-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 20%, transparent); } }
 
@@ -199,6 +217,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .notification.unread.priority .notification-icon { animation: none; }
   .experience-content, .experience-showcase-item, .experience-flow.has-offer, .experience-flow.has-offer .experience-flow-icon { animation: none; }
   .experience-tile, .experience-primary, .experience-secondary { transition: none; }
 }

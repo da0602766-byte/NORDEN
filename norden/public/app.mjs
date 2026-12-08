@@ -339,7 +339,7 @@ const direct={
   privacy:['privacy','Solicitação registrada.'],privacyState:['privacyState','Solicitação atualizada.'],readNotifications:['readNotifications',''],
   addressRemove:['address','Endereço removido.'],resend:['resend','Link de verificação solicitado.'],
   orderState:['orderState','Pedido atualizado.'],inventory:['inventory','Movimento de estoque registrado.'],
-  photoRemove:['photo','Foto excluída.'],moderate:['moderate','Moderação salva.']
+  photoRemove:['photo','Foto excluída.'],moderate:['moderate','Moderação salva.'],galleryRemove:['galleryRemove','Imagem removida da galeria.']
 };
 function readFile(file) {
   if(!file||file.size===0) throw new Error('Escolha uma imagem.');
@@ -350,6 +350,58 @@ function readFile(file) {
     reader.onerror=()=>reject(new Error('Não foi possível abrir a imagem.'));
     reader.readAsDataURL(file);
   });
+}
+const galleryMaxSize=50_000_000,galleryChunkSize=2_000_000;
+async function prepareGalleryImage(file) {
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)) throw new Error('Selecione uma imagem JPEG, PNG ou WebP.');
+  let bitmap;
+  try { bitmap=await createImageBitmap(file); }
+  catch { throw new Error('A imagem não pôde ser aberta. Confira o arquivo selecionado.'); }
+  try {
+    if(file.size<=galleryMaxSize) return file;
+    const canvas=document.createElement('canvas');
+    canvas.width=bitmap.width;
+    canvas.height=bitmap.height;
+    const context=canvas.getContext('2d');
+    if(!context) throw new Error('Este navegador não conseguiu converter a imagem.');
+    context.drawImage(bitmap,0,0);
+    const reduced=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(!reduced?.size||reduced.size>galleryMaxSize) throw new Error('Não foi possível reduzir esta imagem a 50 MB sem compressão com perdas. Escolha outro arquivo.');
+    return reduced;
+  } finally { bitmap.close(); }
+}
+function galleryPartData(part) {
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+    reader.onerror=()=>reject(new Error('Não foi possível ler a imagem.'));
+    reader.readAsDataURL(part);
+  });
+}
+async function saveGallery(form,fields) {
+  const file=form.elements.image.files[0],summary=form.querySelector('[data-gallery-progress]');
+  const values={id:fields.id,title:fields.title,...checkedFields(form,['active','authorized'])};
+  if(values.active&&!values.authorized) throw new Error('Confirme a autorização antes de exibir a imagem.');
+  let uploadId;
+  try {
+    if(file) {
+      summary.textContent=file.size>galleryMaxSize?'Tentando reduzir a imagem…':'Verificando a imagem…';
+      const image=await prepareGalleryImage(file);
+      const upload=await action('galleryStart',{size:image.size,mime:image.type});
+      uploadId=upload.id;
+      for(let offset=0;offset<image.size;offset+=galleryChunkSize) {
+        const end=Math.min(image.size,offset+galleryChunkSize),index=offset/galleryChunkSize;
+        const data=await galleryPartData(image.slice(offset,end));
+        const {received}=await action('galleryPart',{id:uploadId,index,data});
+        summary.textContent='Enviando imagem: '+Math.floor(received/image.size*100)+'%';
+      }
+    }
+    await action('gallery',{...values,uploadId});
+  } catch(error) {
+    if(uploadId) await action('galleryCancel',{id:uploadId}).catch(()=>{});
+    summary.textContent='';
+    throw error;
+  }
 }
 function productInput(form,kind) {
   return Array.from(form.querySelectorAll('[data-care-group="'+kind+'"] [data-care-rows] > .care-item')).map(row=>{
@@ -487,7 +539,12 @@ async function dispatch(name,form,fields,phase) {
     await refresh('Foto privada anexada.');
     return;
   }
-  if(['service','professional','product','template','gallery'].includes(name)) {
+  if(name==='gallery') {
+    await saveGallery(form,fields);
+    await refresh('Imagem salva na galeria.');
+    return;
+  }
+  if(['service','professional','product','template'].includes(name)) {
     const result=await action(name,{...fields,...checkedFields(form,['active','authorized']),...selectedFields(form,['professionals','services','products'])});
     await load();
     const map={service:'servicos',professional:'profissionais',product:'produtos',template:'manuais'};
@@ -504,11 +561,11 @@ async function dispatch(name,form,fields,phase) {
     await action(name,{professionalId:fields.professionalId,hours});await refresh('Expediente atualizado.');return;
   }
   if(name==='settings') {
-    const faq=fields.faq.split('\n').filter(line=>line.trim()).map(line=>line.split('|').map(value=>value.trim()));
+    const faq=Array.from(form.querySelectorAll('[data-faq-item]'),item=>[item.querySelector('[name=faqQuestion]').value,item.querySelector('[name=faqAnswer]').value]);
     await action(name,{...fields,faq,reviews:checked(form,'reviews')});await refresh('Configurações atualizadas.');return;
   }
   if(name==='invite') {
-    const result=await action(name,fields);
+    const result=await action(name,{...fields,services:selected(form,'services')});
     const url=location.origin+result.path;
     form.querySelector('[data-invite-result]').innerHTML=`<p>Convite gerado. Compartilhe com o destinatário indicado.</p><input class="invite-link" readonly aria-label="Link de convite" value="${esc(url)}">`;
     popup('Convite gerado.');
@@ -587,6 +644,18 @@ document.addEventListener('click',async event=>{
           rows.lastElementChild.querySelector('select')?.focus();break;
         }
         case 'removeCare': command.closest('.care-item').remove();break;
+        case 'addFaq': {
+          const list=form.querySelector('[data-faq-list]');
+          if(list.children.length>=15) throw new Error('O limite é de 15 perguntas frequentes.');
+          list.append(form.querySelector('[data-faq-template]').content.cloneNode(true));
+          list.lastElementChild.querySelector('input').focus();
+          break;
+        }
+        case 'removeFaq': {
+          command.closest('[data-faq-item]').remove();
+          form.querySelector('[data-command=addFaq]').focus();
+          break;
+        }
       }
     } catch(error) { if(form) blankError(form,error);else popup(error.message,true); }
     return;
@@ -604,6 +673,12 @@ document.addEventListener('click',async event=>{
 document.addEventListener('change',async event=>{
   const input=event.target,form=input.closest('form');
   if(!form) return;
+  if(form.dataset.form==='invite'&&['role','professionalId'].includes(input.name)) {
+    const profile=form.querySelector('[data-invite-profile]');
+    const staff=form.elements.role.value==='profissional';
+    form.elements.professionalId.disabled=!staff;
+    profile.disabled=profile.hidden=!staff||Boolean(form.elements.professionalId.value);
+  }
   if(input.dataset.watch==='bookDate') {
     await slots(input.value);
   }

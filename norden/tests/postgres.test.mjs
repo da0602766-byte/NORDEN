@@ -6,7 +6,6 @@ import {seed} from '../src/seed.mjs';
 test('PostgreSQL isola o esquema e protege reservas independentemente da API',async t=>{
   const {db,postgres}=await testPostgres();
   t.after(()=>db.close());
-  await postgres.exec('CREATE ROLE anon; CREATE ROLE authenticated;');
   for(const role of ['anon','authenticated','norden_app']) {
     const {rows:[access]}=await postgres.query(`SELECT has_schema_privilege($1,'norden','USAGE') AS schema,
       has_table_privilege($1,'norden.accounts','SELECT') AS accounts`,[role]);

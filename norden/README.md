@@ -23,12 +23,14 @@ Configure os valores no ambiente apropriado da Vercel e no terminal administrati
 | `NORDEN_SAFETY_KEY` | Chave estável de pelo menos 32 caracteres para dados sensíveis. Preserve a chave com o plano de recuperação |
 | `NORDEN_SITE_URL` | Origem HTTPS para gerar links de convite, verificação e recuperação |
 | `NORDEN_SMTP_URL` | Endereço SMTP ou SMTPS com as credenciais do remetente, usado para verificação e recuperação |
-| `NORDEN_MAIL_FROM` | Remetente autorizado pelo provedor SMTP |
+| `NORDEN_RESEND_API_KEY` | Alternativa HTTPS ao SMTP. Configure uma chave com permissão de envio e mantenha o valor em segredo na Vercel |
+| `NORDEN_MAIL_FROM` | Endereço de remetente autorizado pelo provedor escolhido |
 
 O navegador acessa o banco por meio da API. O esquema privado `norden` tem RLS e a API aplica as permissões por papel e por registro. A função usa um pool PostgreSQL e transações para manter consistência em alterações como reservas e pedidos. Para preparar outro ambiente, aplique as migrações em ordem, configure um login com o papel da aplicação e use as credenciais administrativas somente no fluxo de migração. [Conexões PostgreSQL no Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
 - [Migração inicial](../supabase/migrations/20261126231645_norden_schema.sql). Cria esquema, tabelas, restrições, permissões e políticas.
 - [Migração de desempenho](../supabase/migrations/20261127004533_norden_query_indexes.sql). Adiciona índices para janelas canceladas, vínculos do Flow, pedidos e listagens de movimentações e auditoria. Aplicada e conferida no Supabase de produção.
+- [Migração da galeria e parceiros](../supabase/migrations/20261208020920_galeria_e_parcerias.sql). Guarda as imagens em partes e restringe as referências comerciais ao painel da gerência.
 
 Para novas migrações, use `supabase migration new <nome>` na raiz do repositório. Vincule a CLI ao projeto de destino, confira o histórico e rode `supabase db push --remote --dry-run` antes de aplicar com `supabase db push --remote`. Esses comandos usam a sintaxe da CLI v3. A publicação pelo Git na Vercel não aplica SQL automaticamente. [Fluxo de migrações do Supabase](https://supabase.com/docs/guides/local-development/cli-workflows).
 
@@ -40,13 +42,27 @@ Em uma instalação sem gestor ativo, execute o comando abaixo a partir de `nord
 node src/first-manager.mjs gestor@example.com
 ```
 
-- **Agenda.** Cadastre profissionais no catálogo, vincule os serviços e configure o expediente. A API usa o fuso `America/Sao_Paulo` e revalida disponibilidade e preço ao confirmar a reserva.
+- **Agenda.** Crie um convite para um perfil novo ou vincule um profissional sem conta. O perfil novo aparece no catálogo após o aceite. Configure o expediente antes de liberar horários. A API usa o fuso `America/Sao_Paulo` e revalida disponibilidade e preço ao confirmar a reserva.
 - **Loja.** Cadastre produtos em **Gerência → Produtos**. Atualize preços em **Estoque → Alterar preço** e registre entradas ou ajustes de quantidade em **Movimentar estoque**. A loja usa o saldo físico menos o reservado. Desativar o produto retira sua oferta e preserva os pedidos e atendimentos que o referenciam.
 - **Pedidos.** O checkout registra pagamento presencial pendente. Retirada tem taxa zero. Para entrega, o cliente informa a distância e o sistema calcula a taxa e verifica a cobertura configurada.
 - **Atendimento.** A equipe registra o serviço e os produtos usados ou recomendados. O cliente consulta o histórico no Journey e as orientações no Care. Fotos privadas exigem autorização. O Flow permite aceitar ou recusar uma oferta de antecipação.
+- **Galeria.** Envie JPEG, PNG ou WebP do dispositivo em **Gerência → Conteúdo público**. O original é mantido até 50 MB. Para arquivos maiores, o navegador tenta gerar um PNG com as mesmas dimensões, sem compressão com perdas. Quando o resultado excede 50 MB, escolha outro arquivo. A retirada da publicação revoga o acesso público e a remoção libera os dados da imagem. A galeria consome a cota de armazenamento do PostgreSQL.
 - **Backups.** Use o backup PostgreSQL disponível para o projeto Supabase. Preserve a configuração da aplicação e a chave de dados sensíveis em armazenamento protegido. Valide a restauração em um ambiente separado.
 
-Na última verificação documentada, a loja tinha seis produtos ativos e o catálogo tinha quatro serviços. O agendamento ainda dependia de profissional ativo e expediente. A API informava que o e-mail de conta estava desativado. Configure o SMTP para oferecer recuperação de senha e verificação por e-mail.
+### Recuperação de senha
+
+Verifique um remetente no serviço de e-mail e configure `NORDEN_MAIL_FROM`, `NORDEN_SITE_URL` e uma das opções de envio na Vercel. A API habilita a função após o deploy com essas variáveis. Mantenha o rastreamento de cliques desabilitado para links de recuperação. O link é de uso único, expira em 30 minutos e a troca de senha encerra as sessões da conta. Falhas de envio geram aviso na gerência e a resposta pública preserva a privacidade do endereço informado. [Verificação de domínio no Resend](https://resend.com/docs/dashboard/domains/introduction)
+
+### Produtos de parceiros e pagamento no site
+
+O gestor registra o link HTTPS no produto. A NORDEN guarda essa referência na área administrativa para identificar a oferta do parceiro. O checkout atual mantém o pagamento presencial para o catálogo local.
+
+Cada parceria que oferecer venda por API ou checkout incorporável pode habilitar compra dentro da NORDEN. Antes de ativar uma oferta, confirme com o parceiro quem cobra, quem entrega, quem emite comprovantes, como funciona o estorno e se o pedido continua elegível à comissão. Um link de afiliado por si só depende do fluxo de venda da plataforma externa.
+
+1. Vincule o SKU do parceiro ao produto e sincronize preço e estoque. Pause a venda e avise a gerência se a parceria ficar indisponível.
+2. Crie o pedido na NORDEN e use um checkout incorporado que tokenize o pagamento. A NORDEN armazena somente os identificadores do pedido e da transação.
+3. Confirme o pagamento e o pedido do parceiro por notificações assinadas. Reconcilie eventos pelo identificador da transação para evitar duplicidade de cobrança, repasse ou estoque.
+4. Mostre ao cliente os estados de pagamento e entrega em **Pedidos**. Se houver falha, mostre o que aconteceu e permita retomar sem cobrar de novo. Avise a gerência sobre divergências de pagamento, estoque ou entrega. [Exemplo de checkout incorporado](https://www.mercadopago.com.br/developers/pt/docs/checkout-bricks/overview)
 
 ## Executar localmente
 
